@@ -51,7 +51,7 @@ export default function Login() {
         {mode !== 'in' && <a href="#" onClick={(e) => { e.preventDefault(); setMode('in'); setMsg(''); }}>Back to sign in</a>}
         {mode === 'in' && <a href="#" onClick={(e) => { e.preventDefault(); setMode('reset'); setMsg(''); }}>Forgot password?</a>}
         <span className="sp" />
-        {mode === 'in' && <a href="#" onClick={(e) => { e.preventDefault(); setMode('up'); setMsg(''); }}>Create a login</a>}
+
       </div>
     </div></main>
   );
