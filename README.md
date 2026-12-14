@@ -1,19 +1,16 @@
-# Line of Credit Portal
+# Trueline Capital line of credit portal
 
-Servicing platform for revolving lines of credit and merchant cash advances:
-lender (admin) side, customer portal, syndicator portal and broker portal.
+- `app/` – the web app (Next.js): staff admin at `/admin`, customer portal at `/portal`.
+- `lib/engine.mjs` – the payment math (draw schedules, payment application, RTR, payoff, paydowns), ported from the tested prototype.
+- `supabase/migrations/` – database tables and access rules. Staff need two-factor sign-in; customers see only their own account; bank account numbers are limited to owner and accounting; every change is written to an audit log.
+- `public/prototype/index.html` – the original single-file demo (sample data only), at `/prototype/index.html`.
 
-## What's here
+## Run
 
-- `prototype/index.html` — the working single-file demo that defines the
-  screens, wording and payment math. It runs in any browser with made-up
-  sample data stored in that browser only. Open the file to try it.
+```
+npm install
+npm test        # payment math checks against the spreadsheet figures
+npm run dev
+```
 
-## Production build (next)
-
-The hosted version will replace the demo's browser storage with a shared
-database, real logins with two-factor sign-in and staff roles, and an audit
-log of every change. The demo's calculation engine is the reference the
-production code is tested against.
-
-Never commit real customer data, bank details or keys to this repository.
+Production runs on Vercel; the database and logins are on Supabase.

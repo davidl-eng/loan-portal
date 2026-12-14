@@ -1,3 +1,1 @@
-{
-  "rewrites": [{ "source": "/", "destination": "/prototype/index.html" }]
-}
+{ "framework": "nextjs" }
