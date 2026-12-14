@@ -1,5 +1,6 @@
 import { T } from '@/lib/engine.mjs';
 import { money, fdate, pct } from '@/lib/fmt';
+import { factorFromRate } from '@/lib/rates';
 
 export const Kpi = ({ l, v, s, hero }) => (
   <div className={'card kpi' + (hero ? ' hero' : '')}><div className="l">{l}</div><div className="v">{v}</div>{s && <div className="s">{s}</div>}</div>
@@ -13,24 +14,27 @@ export const StatusTag = ({ s }) => {
 // Per-draw table. Customers see the same columns, minus the rate.
 export function DrawTable({ a, c, staff, actions }) {
   if (!a.draws.length) return <div className="empty">No draws yet.</div>;
+  const showRate = staff || a.mode === 'mca';
+  const rateHead = staff ? 'Rate / factor' : 'Factor rate';
+  const rateCell = (d) => { const f = factorFromRate(d.rate, d.term).toFixed(4); return staff ? <>{pct(d.rate)}<div className="sub small">factor {f}</div></> : f; };
   const tot = (k) => a.draws.reduce((s, d) => s + (c.perDraw[d.id][k] || 0), 0);
   return (
     <div style={{ overflowX: 'auto' }}><table className="tight"><thead><tr>
       <th>{T(a, 'draw')}</th><th>Date</th><th className="num">{T(a, 'drawAmt')}</th><th className="num">Draw fee</th><th className="num">{T(a, 'netFunded')}</th>
-      {staff && <th className="num">Rate</th>}<th className="num">{T(a, 'weekly')}</th><th className="num">{T(a, 'totalRepay')}</th>
+      {showRate && <th className="num">{rateHead}</th>}<th className="num">{T(a, 'weekly')}</th><th className="num">{T(a, 'totalRepay')}</th>
       <th className="num">{T(a, 'principal')} paid</th><th className="num">{T(a, 'outstanding')}</th><th className="num">{T(a, 'rtr')}</th>
-      <th className="num">{T(a, 'payoff')}</th><th>Status</th>{staff && <th>Funded</th>}
+      <th className="num">{T(a, 'payoff')}</th><th>Status</th>{staff && <th />}
     </tr></thead><tbody>
       {a.draws.map((d, i) => { const p = c.perDraw[d.id]; return (
         <tr key={d.id} className={p.status === 'Paid in full' ? 'paid' : ''}>
           <td>#{i + 1}</td><td>{fdate(d.date)}</td><td className="num">{money(d.amount)}</td><td className="num">{money(p.fee + p.orig)}</td>
-          <td className="num">{money(p.net)}</td>{staff && <td className="num">{pct(d.rate)}</td>}<td className="num">{money(p.curPmt || p.pmt)}</td>
+          <td className="num">{money(p.net)}</td>{showRate && <td className="num">{rateCell(d)}</td>}<td className="num">{money(p.curPmt || p.pmt)}</td>
           <td className="num">{money(p.total)}</td><td className="num">{money(p.prinPaid)}</td><td className="num">{money(p.out)}</td>
           <td className="num">{money(p.remaining)}</td><td className="num">{money(p.payoff)}</td><td><StatusTag s={p.status} /></td>
-          {staff && <td>{d.disbursed ? <span className="tag ok">Funded</span> : actions?.(d)}</td>}
+          {staff && <td>{actions?.(d)}</td>}
         </tr>); })}
       <tr className="tot"><td colSpan={2}>Total</td><td className="num">{money(tot('amount') || a.draws.reduce((s, d) => s + d.amount, 0))}</td>
-        <td className="num">{money(tot('fee') + tot('orig'))}</td><td className="num">{money(tot('net'))}</td>{staff && <td />}
+        <td className="num">{money(tot('fee') + tot('orig'))}</td><td className="num">{money(tot('net'))}</td>{showRate && <td />}
         <td className="num">{money(c.weeklyNow)}</td><td className="num">{money(tot('total'))}</td><td className="num">{money(tot('prinPaid'))}</td>
         <td className="num">{money(c.outstanding)}</td><td className="num">{money(tot('remaining'))}</td><td className="num">{money(c.payoff)}</td><td />{staff && <td />}</tr>
     </tbody></table></div>

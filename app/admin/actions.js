@@ -6,23 +6,43 @@ import { loadOne } from '@/lib/data';
 import { todayNY } from '@/lib/fmt';
 
 // Every write runs as the signed-in staff member, so the database's access rules and audit log apply.
-const n = (v) => { const x = Number(String(v ?? '').replace(/[$,\s]/g, '')); return Number.isFinite(x) ? x : NaN; };
+const n = (v) => { const x = Number(String(v ?? '').replace(/[$,%\s]/g, '')); return Number.isFinite(x) ? x : NaN; };
 const pctIn = (v) => n(v) / 100;
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
 const back = (id, msg) => redirect(`/admin/accounts/${id}?${new URLSearchParams(msg)}`);
 
-export async function createAccount(fd) {
-  const { sb } = await staffOnly();
-  const row = {
+function accountRow(fd) {
+  const evergreen = fd.get('evergreen') === 'yes';
+  return {
     name: String(fd.get('name') || '').trim(), contact: fd.get('contact') || null, email: fd.get('email') || null,
+    phone: fd.get('phone') || null, cell: fd.get('cell') || null,
     mode: fd.get('mode') === 'mca' ? 'mca' : 'loan', credit_limit: n(fd.get('limit')), pay_day: Number(fd.get('pay_day')),
     def_rate: pctIn(fd.get('rate')), def_term: Number(fd.get('term')), draw_fee_pct: pctIn(fd.get('fee')),
-    orig_pct: pctIn(fd.get('orig') || 0), nsf_fee: n(fd.get('nsf') || 35), expires: fd.get('expires') || null,
+    orig_pct: pctIn(fd.get('orig') || 0), nsf_fee: n(fd.get('nsf') || 35), early_payoff_disc: pctIn(fd.get('epd') || 0),
+    evergreen, expires: evergreen ? null : fd.get('expires') || null,
   };
-  if (!row.name || !(row.credit_limit > 0) || !(row.def_rate >= 0) || !(row.def_term > 0)) redirect('/admin/accounts/new?err=Check+the+name,+line,+rate+and+term');
+}
+const badAccount = (r) => !r.name || !(r.credit_limit > 0) || !(r.def_rate >= 0) || !(r.def_term > 0) || !(r.draw_fee_pct >= 0);
+
+export async function createAccount(fd) {
+  const { sb } = await staffOnly();
+  const row = accountRow(fd);
+  if (badAccount(row)) redirect('/admin/accounts/new?err=Check+the+name,+line,+rate,+term+and+fee');
   const { data, error } = await sb.from('accounts').insert(row).select('id').single();
   if (error) redirect('/admin/accounts/new?err=' + encodeURIComponent(error.message));
   redirect(`/admin/accounts/${data.id}`);
+}
+
+export async function updateAccount(fd) {
+  const { sb } = await staffOnly();
+  const id = fd.get('account_id'), row = accountRow(fd);
+  if (badAccount(row)) redirect(`/admin/accounts/${id}/edit?err=Check+the+name,+line,+rate,+term+and+fee`);
+  const cur = await loadOne(sb, id);
+  if (!cur) back(id, { err: 'Account not found' });
+  if (row.credit_limit + 0.004 < cur.c.outstanding) redirect(`/admin/accounts/${id}/edit?err=` + encodeURIComponent('The line cannot be set below the outstanding principal of ' + cur.c.outstanding.toFixed(2)));
+  const { error } = await sb.from('accounts').update(row).eq('id', id);
+  if (error) redirect(`/admin/accounts/${id}/edit?err=` + encodeURIComponent(error.message));
+  back(id, { ok: 'Account updated. New default terms apply to future draws only.' });
 }
 
 export async function addDraw(fd) {
@@ -35,7 +55,7 @@ export async function addDraw(fd) {
   if (cur.a.status !== 'active') back(id, { err: 'This account is ' + cur.a.status + '; draws are blocked' });
   if (amount > cur.c.available + 0.004) back(id, { err: `Draw is more than the available ${cur.c.available.toFixed(2)}` });
   const { error } = await sb.from('draws').insert({
-    account_id: id, draw_date: date, amount, rate: fd.get('rate') ? pctIn(fd.get('rate')) : cur.a.defRate,
+    account_id: id, draw_date: date, amount, rate: String(fd.get('rate') || '').trim() ? pctIn(fd.get('rate')) : cur.a.defRate,
     term: Number(fd.get('term')) || cur.a.defTerm, fee_pct: fd.get('fee') !== '' && fd.get('fee') != null ? pctIn(fd.get('fee')) : cur.a.drawFeePct,
     note: fd.get('note') || null,
   });
@@ -107,3 +127,68 @@ export async function decideRequest(fd) {
   back(id, { ok: 'Request ' + status + (status === 'approved' ? '. Add the draw or paydown below to post it.' : '') });
 }
 
+
+// ---------- corrections to history (every change is kept in the audit log) ----------
+function drawRow(fd) {
+  return { draw_date: fd.get('date'), amount: n(fd.get('amount')), rate: pctIn(fd.get('rate')), term: Number(fd.get('term')),
+    fee_pct: pctIn(fd.get('fee')), note: fd.get('note') || null, disbursed: fd.get('disbursed') === 'yes', disbursed_ref: fd.get('ref') || null };
+}
+
+export async function updateDraw(fd) {
+  const { sb } = await staffOnly();
+  const id = fd.get('account_id'), did = fd.get('draw_id'), row = drawRow(fd);
+  const editUrl = `/admin/accounts/${id}/draws/${did}`;
+  if (!(row.amount > 0) || !isDate(row.draw_date) || !(row.rate >= 0) || !(row.term > 0) || !(row.fee_pct >= 0)) redirect(editUrl + '?err=Check+the+amount,+date,+rate,+term+and+fee');
+  const cur = await loadOne(sb, id);
+  if (!cur) back(id, { err: 'Account not found' });
+  // Check the line limit with the corrected draw in place.
+  const { compute } = await import('@/lib/engine.mjs');
+  const trial = { ...cur.a, draws: cur.a.draws.map((d) => d.id === did ? { ...d, date: row.draw_date, amount: row.amount, rate: row.rate, term: row.term, feePct: row.fee_pct } : d) };
+  const c = compute(trial, todayNY());
+  if (c.outstanding > cur.a.limit + 0.004) redirect(editUrl + '?err=' + encodeURIComponent('That change would put the balance over the credit line.'));
+  const { error } = await sb.from('draws').update(row).eq('id', did).eq('account_id', id);
+  if (error) redirect(editUrl + '?err=' + encodeURIComponent(error.message));
+  back(id, { ok: 'Draw updated' });
+}
+
+export async function deleteDraw(fd) {
+  const { sb } = await staffOnly();
+  const id = fd.get('account_id');
+  const { error } = await sb.from('draws').delete().eq('id', fd.get('draw_id')).eq('account_id', id);
+  if (error) back(id, { err: error.message });
+  back(id, { ok: 'Draw deleted' });
+}
+
+export async function updatePayment(fd) {
+  const { sb } = await staffOnly();
+  const id = fd.get('account_id'), pid = fd.get('payment_id');
+  const editUrl = `/admin/accounts/${id}/payments/${pid}`;
+  const status = ['pending', 'cleared', 'returned'].includes(fd.get('status')) ? fd.get('status') : 'pending';
+  const kind = fd.get('kind') === 'paydown' ? 'paydown' : 'regular';
+  const row = { pay_date: fd.get('date'), amount: n(fd.get('amount')), status, kind, method: fd.get('method') || 'ACH',
+    target: kind === 'paydown' ? fd.get('target') || null : null, effect: kind === 'paydown' ? fd.get('effect') || null : null,
+    ref: fd.get('ref') || null, trace: fd.get('trace') || null, note: fd.get('note') || null,
+    clear_date: status === 'cleared' ? fd.get('clear_date') || fd.get('date') : null,
+    ret_code: status === 'returned' ? (fd.get('ret_code') || 'R01').toUpperCase().slice(0, 3) : null,
+    ret_date: status === 'returned' ? fd.get('ret_date') || todayNY() : null };
+  if (!(row.amount > 0) || !isDate(row.pay_date)) redirect(editUrl + '?err=Check+the+amount+and+date');
+  const { error } = await sb.from('payments').update(row).eq('id', pid).eq('account_id', id);
+  if (error) redirect(editUrl + '?err=' + encodeURIComponent(error.message));
+  back(id, { ok: 'Payment updated' });
+}
+
+export async function deletePayment(fd) {
+  const { sb } = await staffOnly();
+  const id = fd.get('account_id');
+  const { error } = await sb.from('payments').delete().eq('id', fd.get('payment_id')).eq('account_id', id);
+  if (error) back(id, { err: error.message });
+  back(id, { ok: 'Payment deleted' });
+}
+
+export async function deleteFee(fd) {
+  const { sb } = await staffOnly();
+  const id = fd.get('account_id');
+  const { error } = await sb.from('fees').delete().eq('id', fd.get('fee_id')).eq('account_id', id);
+  if (error) back(id, { err: error.message });
+  back(id, { ok: 'Fee deleted' });
+}
