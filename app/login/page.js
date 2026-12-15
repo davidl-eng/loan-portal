@@ -14,7 +14,7 @@ export default function Login() {
     e.preventDefault(); setBusy(true); setMsg('');
     const sb = supabaseBrowser();
     if (mode === 'reset') {
-      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/auth/callback?next=/reset' });
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/welcome' });
       setBusy(false); setMsg(error ? error.message : 'If that email has a login, a reset link is on its way.'); return;
     }
     if (mode === 'up') {

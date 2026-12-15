@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { staffOnly } from '../guard';
-import { invite, setAccess } from './actions';
+import { invite, setAccess, resendLink } from './actions';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 import { ROLE_LABELS, TEMP_EMAIL_SENDER } from '@/lib/config';
 import { fdate } from '@/lib/fmt';
 import { ConfirmButton } from '@/app/inputs';
@@ -16,6 +17,9 @@ export default async function People({ searchParams }) {
     sb.from('profiles').select('id,email,full_name,role,account_id,created_at').order('created_at'),
     sb.from('accounts').select('id,deal_id,name').order('deal_id'),
   ]);
+  // Whether each login has signed in yet (needs the server key; skipped if it is not set).
+  const admin = supabaseAdmin(); let seen = {};
+  if (admin) { const { data } = await admin.auth.admin.listUsers({ perPage: 1000 }); seen = Object.fromEntries((data?.users || []).map((u) => [u.id, u.last_sign_in_at])); }
   const acct = Object.fromEntries((accounts || []).map((a) => [a.id, a]));
   return (<>
     <h1>People &amp; access</h1>
@@ -37,11 +41,14 @@ export default async function People({ searchParams }) {
     </form>
 
     <div className="card" style={{ marginTop: 16, overflowX: 'auto' }}><h2>Logins</h2>
-      <table className="tight"><thead><tr><th>Email</th><th>Name</th><th>Access</th><th>Added</th><th>Change access</th></tr></thead><tbody>
+      <table className="tight"><thead><tr><th>Email</th><th>Name</th><th>Access</th><th>Added</th><th>Signed in</th><th>Change access</th></tr></thead><tbody>
         {(people || []).map((p) => <tr key={p.id}>
           <td>{p.email}</td><td>{p.full_name || ''}</td>
           <td>{p.role ? ROLE_LABELS[p.role] || p.role : <span className="tag warn">No access</span>}{p.role === 'customer' && acct[p.account_id] && <div className="sub small">{acct[p.account_id].deal_id} · {acct[p.account_id].name}</div>}</td>
           <td>{fdate(p.created_at?.slice(0, 10))}</td>
+          <td>{seen[p.id] ? fdate(seen[p.id].slice(0, 10)) : <span className="tag warn">Not yet</span>}
+            {p.id !== me.id && <form action={resendLink} style={{ marginTop: 4 }}><input type="hidden" name="profile_id" value={p.id} />
+              <button className="btn s">{seen[p.id] ? 'Send password reset' : 'Resend invitation'}</button></form>}</td>
           <td>{p.id === me.id ? <span className="sub small">You</span> : <div className="row" style={{ gap: 6 }}>
             <form action={setAccess} className="row" style={{ gap: 6 }}><input type="hidden" name="profile_id" value={p.id} />
               <RoleAccount accounts={accounts || []} role={p.role} accountId={p.account_id} compact /><button className="btn s">Save</button></form>

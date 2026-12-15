@@ -46,3 +46,19 @@ export async function setAccess(fd) {
   if (error) back({ err: error.message });
   back({ ok: role ? 'Access updated' : 'Access removed. That login can no longer see anything.' });
 }
+
+// Sends a fresh link: a new invitation if they never finished setting up, otherwise a password-reset link.
+export async function resendLink(fd) {
+  const { sb } = await ownerOnly();
+  const { data: p } = await sb.from('profiles').select('email').eq('id', fd.get('profile_id')).single();
+  if (!p?.email) back({ err: 'Login not found' });
+  const admin = supabaseAdmin();
+  if (!admin) back({ err: 'The SUPABASE_SECRET_KEY setting is missing in Vercel.' });
+  const h = await headers();
+  const origin = `${h.get('x-forwarded-proto') || 'https'}://${h.get('host')}`;
+  const inv = await admin.auth.admin.inviteUserByEmail(p.email, { redirectTo: origin + '/welcome' });
+  if (!inv.error) back({ ok: `New invitation sent to ${p.email}. The link is good for 24 hours.` });
+  const rec = await admin.auth.resetPasswordForEmail(p.email, { redirectTo: origin + '/welcome' });
+  if (rec.error) back({ err: rec.error.message });
+  back({ ok: `Login link sent to ${p.email}. The link is good for 24 hours.` });
+}
