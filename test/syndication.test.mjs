@@ -17,3 +17,15 @@ test('syndicator shares, commission funded upfront, net of fee and trailing', ()
   assert.equal(two.net, 100); assert.equal(Math.round(draws[0].ours * 100), 65);
   assert.equal(totalsBy(rows, 'syndicatorId').s1.contribution, 8100);
 });
+
+import { payoutsFor, suggestFloat } from '../lib/syndication.mjs';
+test('weekly payout: float fee and withholding, then clawback carries forward', () => {
+  const S = [{ id: 's1', name: 'One' }];
+  const rows = [{ syndicatorId: 's1', net: 500, contribution: 8000, gross: 510, fee: 10, trailing: 0 }];
+  let p = payoutsFor('2026-12-18', rows, S, { contributions: [{ syndicator_id: 's1', amount: 7800 }], floatFees: [{ id: 'f', syndicator_id: 's1', amount: 20, status: 'approved' }] })[0];
+  assert.deepEqual([p.available, p.floatFee, p.contributionDue, p.withheld, p.net], [500, 20, 200, 200, 280]);
+  // next week a returned payment drops cumulative net to 450: 50 owed back, nothing withheld again
+  p = payoutsFor('2026-12-25', [{ ...rows[0], net: 450 }], S, { contributions: [{ syndicator_id: 's1', amount: 7800 }], payouts: [{ syndicator_id: 's1', week_ending: '2026-12-18', net: 280, float_fee: 20, withheld: 200 }] })[0];
+  assert.deepEqual([p.available, p.contributionDue, p.withheld, p.net], [-50, 0, 0, -50]);
+  assert.equal(suggestFloat(13000, 0.12), 30);
+});

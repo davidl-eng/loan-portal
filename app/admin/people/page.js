@@ -13,17 +13,19 @@ export default async function People({ searchParams }) {
   const q = await searchParams;
   const { sb, profile: me } = await staffOnly();
   if (me.role !== 'owner') redirect('/admin');
-  const [{ data: people }, { data: accounts }] = await Promise.all([
-    sb.from('profiles').select('id,email,full_name,role,account_id,created_at').order('created_at'),
+  const [{ data: people }, { data: accounts }, { data: syndicators }, { data: brokers }] = await Promise.all([
+    sb.from('profiles').select('id,email,full_name,role,account_id,syndicator_id,broker_id,created_at').order('created_at'),
     sb.from('accounts').select('id,deal_id,name').order('deal_id'),
+    sb.from('syndicators').select('id,name').order('name'), sb.from('brokers').select('id,name').order('name'),
   ]);
+  const sN = Object.fromEntries((syndicators || []).map((x) => [x.id, x.name])), bN = Object.fromEntries((brokers || []).map((x) => [x.id, x.name]));
   // Whether each login has signed in yet (needs the server key; skipped if it is not set).
   const admin = supabaseAdmin(); let seen = {};
   if (admin) { const { data } = await admin.auth.admin.listUsers({ perPage: 1000 }); seen = Object.fromEntries((data?.users || []).map((u) => [u.id, u.last_sign_in_at])); }
   const acct = Object.fromEntries((accounts || []).map((a) => [a.id, a]));
   return (<>
     <h1>People &amp; access</h1>
-    <div className="sub">Staff logins need two-factor sign-in. Customers see only the account you link them to.</div>
+    <div className="sub">Staff logins need two-factor sign-in. Customers see only the account you link them to; syndicators and brokers see only their own deals.</div>
     {q.err && <div className="err card" style={{ marginTop: 12 }}>{q.err}</div>}
     {q.ok && <div className="note" style={{ marginTop: 12 }}>{q.ok}</div>}
     {TEMP_EMAIL_SENDER && <div className="card" style={{ marginTop: 12, borderColor: '#f5c26b', background: '#fef4e6' }}>
@@ -34,7 +36,7 @@ export default async function People({ searchParams }) {
       <div className="f2">
         <div><label>Email</label><input name="email" type="email" required /></div>
         <div><label>Name</label><input name="full_name" /></div>
-        <RoleAccount accounts={accounts || []} />
+        <RoleAccount accounts={accounts || []} syndicators={syndicators || []} brokers={brokers || []} />
       </div>
       <div className="sub small" style={{ marginTop: 8 }}>They get an email with a link to choose a password. Staff then set up their authenticator app on first sign-in.</div>
       <button className="btn p" style={{ marginTop: 14 }}>Send invitation</button>
@@ -44,14 +46,14 @@ export default async function People({ searchParams }) {
       <table className="tight"><thead><tr><th>Email</th><th>Name</th><th>Access</th><th>Added</th><th>Signed in</th><th>Change access</th></tr></thead><tbody>
         {(people || []).map((p) => <tr key={p.id}>
           <td>{p.email}</td><td>{p.full_name || ''}</td>
-          <td>{p.role ? ROLE_LABELS[p.role] || p.role : <span className="tag warn">No access</span>}{p.role === 'customer' && acct[p.account_id] && <div className="sub small">{acct[p.account_id].deal_id} · {acct[p.account_id].name}</div>}</td>
+          <td>{p.role ? ROLE_LABELS[p.role] || p.role : <span className="tag warn">No access</span>}{p.role === 'syndicator' && <div className="sub small">{sN[p.syndicator_id]}</div>}{p.role === 'broker' && <div className="sub small">{bN[p.broker_id]}</div>}{p.role === 'customer' && acct[p.account_id] && <div className="sub small">{acct[p.account_id].deal_id} · {acct[p.account_id].name}</div>}</td>
           <td>{fdate(p.created_at?.slice(0, 10))}</td>
           <td>{seen[p.id] ? fdate(seen[p.id].slice(0, 10)) : <span className="tag warn">Not yet</span>}
             {p.id !== me.id && <form action={resendLink} style={{ marginTop: 4 }}><input type="hidden" name="profile_id" value={p.id} />
               <button className="btn s">{seen[p.id] ? 'Send password reset' : 'Resend invitation'}</button></form>}</td>
           <td>{p.id === me.id ? <span className="sub small">You</span> : <div className="row" style={{ gap: 6 }}>
             <form action={setAccess} className="row" style={{ gap: 6 }}><input type="hidden" name="profile_id" value={p.id} />
-              <RoleAccount accounts={accounts || []} role={p.role} accountId={p.account_id} compact /><button className="btn s">Save</button></form>
+              <RoleAccount accounts={accounts || []} syndicators={syndicators || []} brokers={brokers || []} role={p.role} accountId={p.account_id} syndicatorId={p.syndicator_id} brokerId={p.broker_id} compact /><button className="btn s">Save</button></form>
             {p.role && <form action={setAccess}><input type="hidden" name="profile_id" value={p.id} />
               <ConfirmButton className="btn s d" message={`Remove all access for ${p.email}?`}>Remove access</ConfirmButton></form>}
           </div>}</td>

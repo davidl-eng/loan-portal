@@ -17,7 +17,7 @@ export async function middleware(req) {
   });
   const { data: { user } } = await sb.auth.getUser();
   const p = req.nextUrl.pathname;
-  if (!user && (p.startsWith('/admin') || p.startsWith('/portal') || p === '/mfa')) {
+  if (!user && (p.startsWith('/admin') || p.startsWith('/portal') || p.startsWith('/syndicator') || p.startsWith('/broker') || p === '/mfa')) {
     return NextResponse.redirect(new URL('/login', req.url));
   }
   return res;

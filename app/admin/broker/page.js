@@ -1,10 +1,21 @@
 import { ownerOnly } from '../owner';
+import { loadPartner, BrokerView } from '@/app/partner-views';
 
-export default async function Page() {
-  await ownerOnly();
-  return (<div className="card" style={{ maxWidth: 720 }}>
-    <h1>Broker portal</h1>
-    <p className="sub">Brokers will see their deals, upfront and trailing commissions with paid/pending status, and a form to submit new deals.</p>
-    <p className="sub">This part is being moved over from the demo next. Once it's live, this tab will show the portal exactly as they see it, for any one of them you pick.</p>
-  </div>);
+export const dynamic = 'force-dynamic';
+
+// Shows exactly what one broker sees. Read-only.
+export default async function ViewBroker({ searchParams }) {
+  const q = await searchParams;
+  const { sb } = await ownerOnly();
+  const { data: all } = await sb.from('brokers').select('id,name').order('name');
+  const id = q.id || all?.[0]?.id;
+  const data = id ? await loadPartner(sb, 'broker', id) : null;
+  return (<>
+    <form className="preview-bar row" method="get">
+      <b>Broker portal</b><span>— what this broker sees:</span>
+      <select name="id" defaultValue={id || ''} style={{ width: 'auto' }}>{(all || []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+      <button className="btn s">Show</button>
+    </form>
+    {data ? <BrokerView data={data} broker={data.brokers.find((b) => b.id === id)} /> : <div className="card empty">No brokers yet. Add them under Syndication.</div>}
+  </>);
 }

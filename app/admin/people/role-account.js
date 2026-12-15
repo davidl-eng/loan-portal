@@ -2,13 +2,16 @@
 import { useState } from 'react';
 import { ROLE_LABELS } from '@/lib/config';
 
-// Role picker; choosing "Customer" shows the account to link.
-export default function RoleAccount({ accounts, role = '', accountId = '', compact }) {
+// Role picker; Customer, Syndicator and Broker each need the record the login is tied to.
+const LINK = { customer: ['account_id', 'Account they can see', 'Choose account…'], syndicator: ['syndicator_id', 'Syndicator', 'Choose syndicator…'], broker: ['broker_id', 'Broker', 'Choose broker…'] };
+export default function RoleAccount({ accounts, syndicators = [], brokers = [], role = '', accountId = '', syndicatorId = '', brokerId = '', compact }) {
   const [r, setR] = useState(role || '');
   const roleSel = <select name="role" required value={r} onChange={(e) => setR(e.target.value)} style={compact ? { width: 'auto' } : undefined}>
     <option value="" disabled>Choose…</option>{Object.entries(ROLE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>;
-  const acctSel = r === 'customer' && <select name="account_id" required defaultValue={accountId || ''} style={compact ? { width: 'auto', maxWidth: 220 } : undefined}>
-    <option value="" disabled>Choose account…</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.deal_id} · {a.name}</option>)}</select>;
-  if (compact) return <>{roleSel}{acctSel}</>;
-  return <><div><label>Access</label>{roleSel}</div>{acctSel && <div><label>Account they can see</label>{acctSel}</div>}</>;
+  const l = LINK[r]; const opts = r === 'customer' ? accounts.map((a) => [a.id, `${a.deal_id} · ${a.name}`]) : r === 'syndicator' ? syndicators.map((s) => [s.id, s.name]) : brokers.map((b) => [b.id, b.name]);
+  const cur = r === 'customer' ? accountId : r === 'syndicator' ? syndicatorId : brokerId;
+  const linkSel = l && <select key={r} name={l[0]} required defaultValue={cur || ''} style={compact ? { width: 'auto', maxWidth: 220 } : undefined}>
+    <option value="" disabled>{l[2]}</option>{opts.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>;
+  if (compact) return <>{roleSel}{linkSel}</>;
+  return <><div><label>Access</label>{roleSel}</div>{linkSel && <div><label>{l[1]}</label>{linkSel}</div>}</>;
 }

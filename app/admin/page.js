@@ -13,8 +13,10 @@ const Kpi = ({ l, v, s }) => <div className="card kpi"><div className="l">{l}</d
 
 export default async function Portfolio({ searchParams }) {
   const q = await searchParams;
-  const { sb } = await staffOnly();
-  const [all, brands] = await Promise.all([loadAll(sb), loadBrands(sb)]);
+  const { sb, profile } = await staffOnly();
+  const [all, brands, { count: pf }, { count: pc }] = await Promise.all([loadAll(sb), loadBrands(sb), sb.from('float_fees').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    sb.from('broker_payments').select('id', { count: 'exact', head: true }).eq('kind', 'chargeback').eq('status', 'pending')]);
+  const approvals = ['owner', 'accounting', 'underwriting'].includes(profile.role) ? (pf || 0) + (pc || 0) : 0;
   const bname = Object.fromEntries(brands.map((b) => [b.code, b.name]));
   const used = brands.filter((b) => all.some((r) => r.a.brand === b.code));
   const rows = q.brand ? all.filter((r) => r.a.brand === q.brand) : all;
@@ -23,6 +25,7 @@ export default async function Portfolio({ searchParams }) {
   return (<>
     <div className="row"><div><h1>Portfolio</h1><div className="sub">{rows.length} account{rows.length === 1 ? '' : 's'}{q.brand ? ` · ${bname[q.brand] || q.brand}` : ''}</div></div>
       <span className="sp" /><Link className="btn p" href="/admin/accounts/new">New account</Link></div>
+    {approvals > 0 && <div className="card" style={{ marginTop: 12, borderColor: '#f5c26b', background: '#fef4e6' }}><b>{approvals} waiting for your approval</b> (float fees / broker chargebacks). <Link href="/admin/syndication?tab=approvals">Review</Link></div>}
     {used.length > 1 && <div className="tabs" style={{ marginTop: 12 }}><Link className={!q.brand ? 'on' : ''} href="/admin">All brands</Link>
       {used.map((b) => <Link key={b.code} className={q.brand === b.code ? 'on' : ''} href={`/admin?brand=${b.code}`}>{b.name}</Link>)}</div>}
     <div className="grid g6" style={{ marginTop: 16 }}>

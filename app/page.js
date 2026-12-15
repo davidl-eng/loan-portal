@@ -9,5 +9,7 @@ export default async function Home() {
   const role = profile?.role;
   if (STAFF.includes(role)) redirect(aal?.currentLevel === 'aal2' ? '/admin' : '/mfa');
   if (role === 'customer' && profile.account_id) redirect('/portal');
+  if (role === 'syndicator' && profile.syndicator_id) redirect('/syndicator');
+  if (role === 'broker' && profile.broker_id) redirect('/broker');
   redirect('/no-access');
 }
