@@ -6,7 +6,7 @@ import { loadAll } from '@/lib/data';
 import { compute } from '@/lib/engine.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import { abaOk, dailyData, journalRows, glLines, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
-import { saveAchSettings, saveOriginator, initiateDebits, markBatchSent, voidBatch } from './actions';
+import { saveAchSettings, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch } from './actions';
 import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch } from './client';
 import { ConfirmButton } from '@/app/inputs';
 
@@ -216,7 +216,7 @@ export async function Sheet({ sb, s }) {
 }
 
 export async function Settings({ sb, s }) {
-  const { data: originators } = await sb.from('ach_originators').select('*').order('code');
+  const [{ data: originators }, { data: brands }] = await Promise.all([sb.from('ach_originators').select('*').order('code'), sb.from('brands').select('*').order('sort')]);
   const F = ({ n, l, hint, ...p }) => <div><label>{l}</label><input name={n} defaultValue={s?.[n] || ''} {...p} />{hint && <div className="sub small">{hint}</div>}</div>;
   return (<div className="card" style={{ maxWidth: 820 }}><h2>ACH settings</h2>
     <p className="sub small">From your bank's ACH (Treasury) agreement. Only Owner and Accounting can see or change these. Every change is in the audit log.</p>
@@ -247,6 +247,15 @@ export async function Settings({ sb, s }) {
         <input name="code" placeholder="e.g. TrlnPmt" maxLength={10} style={{ width: 110 }} /><input name="company_name" placeholder="Company name" maxLength={16} style={{ width: 170 }} />
         <input name="company_id" placeholder="Company ID" maxLength={10} style={{ width: 130 }} />
         <select name="sec" defaultValue="CCD" style={{ width: 'auto' }}><option>CCD</option><option>PPD</option><option>WEB</option></select><button className="btn s p">Add</button></form></td></tr>
+    </tbody></table>
+    <h3 style={{ marginTop: 24 }}>Brands</h3>
+    <p className="sub small">Which funder batch each brand's debits go out under. A brand with no batch can't be debited until its company ID is added above. Owners only.</p>
+    <table className="tight"><tbody>
+      {(brands || []).map((b) => <tr key={b.code}><td colSpan={2}><form action={saveBrandBatch} className="row" style={{ gap: 6 }}>
+        <input type="hidden" name="brand" value={b.code} /><span style={{ width: 170 }}>{b.name}</span>
+        <select name="originator" defaultValue={b.originator || ''} style={{ width: 'auto' }}><option value="">No batch yet</option>
+          {(originators || []).map((o) => <option key={o.code} value={o.code}>{o.code} · {o.company_name}</option>)}</select>
+        <button className="btn s">Save</button></form></td></tr>)}
     </tbody></table>
   </div>);
 }

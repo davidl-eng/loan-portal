@@ -211,3 +211,13 @@ export async function saveOriginator(fd) {
   const { error } = await sb.from('ach_originators').upsert(row); if (error) go('settings', { err: error.message });
   go('settings', { ok: `Saved ${code}` });
 }
+
+// Links a brand to the funder batch its debits go out under. Only owners may change brands (the database enforces this too).
+export async function saveBrandBatch(fd) {
+  const { sb } = await acctOnly();
+  const code = String(fd.get('brand') || ''); const originator = String(fd.get('originator') || '') || null;
+  const { data, error } = await sb.from('brands').update({ originator }).eq('code', code).select('code');
+  if (error) go('settings', { err: error.message });
+  if (!data?.length) go('settings', { err: 'Only an owner can change which batch a brand uses.' });
+  go('settings', { ok: `Saved ${code}` });
+}
