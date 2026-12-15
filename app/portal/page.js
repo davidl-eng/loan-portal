@@ -14,8 +14,9 @@ export default async function Portal({ searchParams }) {
   if (profile?.role !== 'customer' || !profile.account_id) redirect('/');
   const r = await loadOne(sb, profile.account_id);
   if (!r) redirect('/no-access');
+  const { data: brand } = await sb.from('brands').select('name').eq('code', r.a.brand).maybeSingle();
   return (<>
-    <Header who={user.email} />
+    <Header who={user.email} brand={brand?.name} />
     <main><CustomerView a={r.a} c={r.c} requests={r.requests} q={q} actions={{ requestDraw, requestPaydown }} /></main>
   </>);
 }

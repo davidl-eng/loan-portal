@@ -20,6 +20,7 @@ function accountRow(fd) {
     def_rate: pctIn(fd.get('rate')), def_term: Number(fd.get('term')), draw_fee_pct: pctIn(fd.get('fee')),
     orig_pct: pctIn(fd.get('orig') || 0), nsf_fee: n(fd.get('nsf') || 35), early_payoff_disc: pctIn(fd.get('epd') || 0),
     evergreen, expires: evergreen ? null : fd.get('expires') || null,
+    brand: String(fd.get('brand') || 'trueline'), funder: String(fd.get('funder') || '').trim() || null,
   };
 }
 const badAccount = (r) => !r.name || !(r.credit_limit > 0) || !(r.def_rate >= 0) || !(r.def_term > 0) || !(r.draw_fee_pct >= 0);
