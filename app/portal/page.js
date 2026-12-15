@@ -5,7 +5,9 @@ import { loadOne } from '@/lib/data';
 import { T } from '@/lib/engine.mjs';
 import { money, fdate } from '@/lib/fmt';
 import { Kpi, DrawTable, PaymentTable } from '@/app/components';
-import { requestDraw } from './actions';
+import { requestDraw, requestPaydown } from './actions';
+import PaydownCalc from '@/app/paydown-calc';
+import { todayNY } from '@/lib/fmt';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +35,8 @@ export default async function Portal({ searchParams }) {
       {c.pastDue > 0.004 && <div className="err card" style={{ marginTop: 12 }}>{T(a, 'pastDue')}: {money(c.pastDue)}. Please contact us.</div>}
       <div className="card" style={{ marginTop: 16 }}><h2>My draws</h2><DrawTable a={a} c={c} /></div>
       <div className="card" style={{ marginTop: 16 }}><h2>My {T(a, 'payments').toLowerCase()}</h2><PaymentTable a={a} c={c} /></div>
+      {c.payoff > 0.004 && <div className="card" style={{ marginTop: 16 }}><h2>Paydown calculator</h2>
+        <PaydownCalc a={a} asOf={todayNY()} requestAction={a.status !== 'closed' ? requestPaydown : null} /></div>}
       <form action={requestDraw} className="card" style={{ marginTop: 16, maxWidth: 520 }}>
         <h2>{T(a, 'reqDraw')}</h2>
         <div className="sub small">Up to {money(c.available)} available. Each draw needs our approval and a signed confirmation.</div>
