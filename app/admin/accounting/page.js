@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { MorningReports } from './morning';
 import { redirect } from 'next/navigation';
 import { staffOnly } from '../guard';
 import { loadAll } from '@/lib/data';
@@ -10,7 +11,7 @@ import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch } from '
 import { ConfirmButton } from '@/app/inputs';
 
 export const dynamic = 'force-dynamic';
-const TABS = [['sheet', 'Daily ACH file'], ['daily', 'Daily cash report'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['journal', 'Journal'], ['settings', 'ACH settings']];
+const TABS = [['sheet', 'Daily ACH file'], ['morning', 'Morning bank reports'], ['daily', 'Daily cash report'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['journal', 'Journal'], ['settings', 'ACH settings']];
 const Kpi = ({ l, v, s }) => <div className="card kpi"><div className="l">{l}</div><div className="v">{v}</div>{s && <div className="s">{s}</div>}</div>;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -33,6 +34,7 @@ export default async function Accounting({ searchParams }) {
   if (tab === 'journal') body = Journal({ q, list });
   if (tab === 'settings') body = await Settings({ sb, s });
   if (tab === 'sheet') body = await Sheet({ sb, s });
+  if (tab === 'morning') body = <MorningReports />;
   return (<>
     <h1>Accounting</h1>
     <div className="sub">Post actual payments and returns, build ACH files, and export to Excel. Everything here feeds the same balances customers see.</div>
