@@ -16,7 +16,7 @@ function accountRow(fd) {
   return {
     name: String(fd.get('name') || '').trim(), contact: fd.get('contact') || null, email: fd.get('email') || null,
     phone: fd.get('phone') || null, cell: fd.get('cell') || null,
-    mode: fd.get('mode') === 'mca' ? 'mca' : 'loan', credit_limit: n(fd.get('limit')), pay_day: Number(fd.get('pay_day')),
+    mode: fd.get('mode') === 'mca' ? 'mca' : 'loan', credit_limit: n(fd.get('limit')), pay_day: Number(fd.get('pay_day') ?? 1), pay_freq: fd.get('pay_freq') === 'daily' ? 'daily' : 'weekly',
     def_rate: pctIn(fd.get('rate')), def_term: Number(fd.get('term')), draw_fee_pct: pctIn(fd.get('fee')),
     orig_pct: pctIn(fd.get('orig') || 0), nsf_fee: n(fd.get('nsf') || 35), early_payoff_disc: pctIn(fd.get('epd') || 0),
     evergreen, expires: evergreen ? null : fd.get('expires') || null,
@@ -40,6 +40,7 @@ export async function updateAccount(fd) {
   if (badAccount(row)) redirect(`/admin/accounts/${id}/edit?err=Check+the+name,+line,+rate,+term+and+fee`);
   const cur = await loadOne(sb, id);
   if (!cur) back(id, { err: 'Account not found' });
+  if (row.pay_freq !== cur.a.payFreq && cur.a.draws.length) redirect(`/admin/accounts/${id}/edit?err=` + encodeURIComponent('Payment frequency can\'t change once the account has draws: it would rewrite every past payment date.'));
   if (row.credit_limit + 0.004 < cur.c.outstanding) redirect(`/admin/accounts/${id}/edit?err=` + encodeURIComponent('The line cannot be set below the outstanding principal of ' + cur.c.outstanding.toFixed(2)));
   const { error } = await sb.from('accounts').update(row).eq('id', id);
   if (error) redirect(`/admin/accounts/${id}/edit?err=` + encodeURIComponent(error.message));

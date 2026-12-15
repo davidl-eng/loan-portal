@@ -1,4 +1,4 @@
-import { T } from '@/lib/engine.mjs';
+import { T, freqWord } from '@/lib/engine.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import { Kpi, DrawTable, PaymentTable } from '@/app/components';
 import PaydownCalc from '@/app/paydown-calc';
@@ -21,7 +21,7 @@ export default function CustomerView({ a, c, requests = [], q = {}, actions }) {
     <div className="card" style={{ marginTop: 16 }}><h2>My draws</h2><DrawTable a={a} c={c} /></div>
     <div className="card" style={{ marginTop: 16 }}><h2>My {T(a, 'payments').toLowerCase()}</h2><PaymentTable a={a} c={c} /></div>
     {c.payoff > 0.004 && <details className="card fold" style={{ marginTop: 16 }}>
-      <summary><h2 style={{ display: 'inline' }}>Paydown calculator</h2> <span className="sub small">See how an extra payment would lower your weekly payment</span></summary>
+      <summary><h2 style={{ display: 'inline' }}>Paydown calculator</h2> <span className="sub small">See how an extra payment would lower your {freqWord(a)} payment</span></summary>
       <div style={{ marginTop: 12 }}><PaydownCalc a={a} asOf={todayNY()} requestAction={actions && a.status !== 'closed' ? actions.requestPaydown : null} /></div></details>}
     <form action={actions?.requestDraw} className="card" style={{ marginTop: 16, maxWidth: 520 }}>
       <h2>{T(a, 'reqDraw')}</h2>

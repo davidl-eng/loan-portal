@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { staffOnly } from '../../guard';
 import { loadOne } from '@/lib/data';
-import { T, DAYS } from '@/lib/engine.mjs';
+import { T, DAYS, PER, freqOf } from '@/lib/engine.mjs';
 import { money, fdate, pct, todayNY } from '@/lib/fmt';
 import { factorFromRate } from '@/lib/rates';
 import PaydownCalc from '@/app/paydown-calc';
@@ -40,7 +40,7 @@ export default async function Account({ params, searchParams }) {
     <div className="row"><div>
       <h1>{a.name} <span className="mono sub small">{a.dealId}</span></h1>
       <div className="sub">{a.mode === 'mca' ? 'MCA documents' : 'Loan documents'} · {[a.contact, a.email, a.phone && 'Business ' + a.phone, a.cell && 'Cell ' + a.cell].filter(Boolean).join(' · ') || 'No contact details'}</div>
-      <div className="sub small">Payments every {DAYS[a.payDay]} · {a.evergreen ? 'Evergreen line' : a.expires ? 'Line expires ' + fdate(a.expires) : 'No expiration set'}</div>
+      <div className="sub small">{freqOf(a) === 'daily' ? 'Payments every business day' : 'Payments every ' + DAYS[a.payDay]} · {a.evergreen ? 'Evergreen line' : a.expires ? 'Line expires ' + fdate(a.expires) : 'No expiration set'}</div>
     </div><span className="sp" />
       <Link className="btn" href={`/admin/accounts/${a.id}/edit`}>Edit account &amp; terms</Link>
       {profile.role === 'owner' && <Link className="btn" href={`/admin/view?id=${a.id}`}>View as customer</Link>}
@@ -77,7 +77,7 @@ export default async function Account({ params, searchParams }) {
         <div className="f2">
           <div><label>Amount</label><Money name="amount" required /></div>
           <div><label>Date</label><input name="date" type="date" defaultValue={today} required /></div>
-          <RateTermFactor rate={a.defRate} term={a.defTerm} />
+          <RateTermFactor rate={a.defRate} term={a.defTerm} per={PER[freqOf(a)]} />
           <div><label>Draw fee %</label><Pct name="fee" required defaultValue={(a.drawFeePct * 100).toFixed(2)} /></div>
           <div><label>Note</label><input name="note" /></div>
         </div>
@@ -95,7 +95,7 @@ export default async function Account({ params, searchParams }) {
           <div><label>Paydown applies to</label><select name="target" defaultValue={a.pdTarget}>
             <option value="oldest">Oldest draws first</option><option value="newest">Newest draws first</option><option value="prorata">Pro rata</option>
             {a.draws.map((d, i) => <option key={d.id} value={d.id}>Draw #{i + 1} only</option>)}</select></div>
-          <div><label>Paydown effect</label><select name="effect" defaultValue={a.pdEffect}><option value="reamortize">Lower the weekly payment</option><option value="shorten">Keep payment, finish sooner</option></select></div>
+          <div><label>Paydown effect</label><select name="effect" defaultValue={a.pdEffect}><option value="reamortize">Lower the payment</option><option value="shorten">Keep payment, finish sooner</option></select></div>
         </div>
         <button className="btn p" style={{ marginTop: 14 }}>Record payment</button>
       </form>
@@ -117,13 +117,13 @@ export default async function Account({ params, searchParams }) {
         <div className="preview" style={{ marginTop: 0 }}>
           <div><span>{T(a, 'limit')}</span><b>{money(a.limit)}</b></div>
           <div><span>Default rate</span><b>{pct(a.defRate)}</b></div>
-          <div><span>Default term</span><b>{a.defTerm} weeks</b></div>
+          <div><span>Default term</span><b>{a.defTerm} {freqOf(a) === 'daily' ? 'daily payments' : 'weeks'}</b></div>
           <div><span>Draw fee</span><b>{pct(a.drawFeePct)}</b></div>
           <div><span>Origination fee</span><b>{pct(a.origPct)}</b></div>
           <div><span>Returned payment fee</span><b>{money(a.nsfFee)}</b></div>
           <div><span>Early payoff discount</span><b>{pct(a.epd)}</b></div>
           <div><span>Line term</span><b>{a.evergreen ? 'Evergreen' : fdate(a.expires)}</b></div>
-          <div><span>Default factor rate</span><b>{factorFromRate(a.defRate, a.defTerm).toFixed(4)}</b></div>
+          <div><span>Default factor rate</span><b>{factorFromRate(a.defRate, a.defTerm, PER[freqOf(a)]).toFixed(4)}</b></div>
         </div>
       </div>
     </div>

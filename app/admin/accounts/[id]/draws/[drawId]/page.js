@@ -4,6 +4,7 @@ import { staffOnly } from '../../../../guard';
 import { loadOne } from '@/lib/data';
 import { updateDraw, deleteDraw } from '../../../../actions';
 import { Money, Pct, RateTermFactor, ConfirmButton } from '@/app/inputs';
+import { PER, freqOf } from '@/lib/engine.mjs';
 import { money } from '@/lib/fmt';
 
 export const dynamic = 'force-dynamic';
@@ -25,7 +26,7 @@ export default async function EditDraw({ params, searchParams }) {
       <div className="f2">
         <div><label>Amount</label><Money name="amount" required defaultValue={d.amount} /></div>
         <div><label>Draw date</label><input name="date" type="date" required defaultValue={d.date} /></div>
-        <RateTermFactor rate={d.rate} term={d.term} />
+        <RateTermFactor rate={d.rate} term={d.term} per={PER[freqOf(r.a)]} />
         <div><label>Draw fee %</label><Pct name="fee" required defaultValue={(d.feePct * 100).toFixed(2)} /></div>
         <div><label>Note</label><input name="note" defaultValue={d.note || ''} /></div>
         <div><label>Funded</label><select name="disbursed" defaultValue={d.disbursed ? 'yes' : 'no'}><option value="no">Not yet</option><option value="yes">Yes</option></select></div>

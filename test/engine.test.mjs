@@ -42,3 +42,17 @@ test('a returned payment is not applied and adds the NSF fee', () => {
   assert.ok(c.outstanding > 250952.07);
   assert.equal(c.fees.find(f => f.id === 'nsfp2').amount, 35);
 });
+
+import { compute as compute2, fedHolidays, d2n as d2n2, n2d as n2d2 } from '../lib/engine.mjs';
+test('daily debits: business days only, skipping bank holidays, rate / 260', () => {
+  const a = { id: 'x', mode: 'loan', payFreq: 'daily', limit: 50000, payDay: 1, nsfFee: 35, draws: [{ id: 'd1', date: '2026-12-21', amount: 10000, rate: 0.5, term: 120, feePct: 0 }], payments: [], fees: [] };
+  const c = compute2(a, '2026-12-21'); const rows = c.sched.d1.rows;
+  assert.equal(rows.length, 120);
+  assert.deepEqual(rows.slice(0, 4).map((r) => r.date), ['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-28']); // 12/25 holiday, weekend skipped
+  assert.ok(!rows.some((r) => r.date === '2027-01-01' || r.date === '2027-01-18')); // New Year, MLK day
+  const w = 0.5 / 260, pmt = Math.round((10000 * w / (1 - Math.pow(1 + w, -120))) * 100) / 100;
+  assert.equal(rows[0].due, pmt);
+  assert.equal(Math.round(rows.reduce((s, r) => s + r.prin, 0) * 100) / 100, 10000);
+  assert.ok([...fedHolidays(2027)].map(n2d2).includes('2027-07-05')); // July 4 on Sunday -> Monday
+  assert.equal(d2n2('2027-01-01') > 0, true);
+});

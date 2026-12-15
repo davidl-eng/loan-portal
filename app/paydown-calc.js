@@ -1,6 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
-import { compute, T, r2 } from '@/lib/engine.mjs';
+import { compute, T, r2, freqWord } from '@/lib/engine.mjs';
 import { money } from '@/lib/fmt';
 import { fmtMoney } from '@/app/inputs';
 
@@ -30,11 +30,11 @@ export default function PaydownCalc({ a, asOf, requestAction }) {
         <div><label>Extra payment amount</label>
           <input inputMode="decimal" value={txt} onChange={(e) => setTxt(fmtMoney(e.target.value))} /></div>
         <div><label>I want to</label><select value={effect} onChange={(e) => setEffect(e.target.value)}>
-          <option value="reamortize">Lower my weekly {t('payment').toLowerCase()}</option><option value="shorten">Keep my {t('payment').toLowerCase()}, finish sooner</option></select></div>
+          <option value="reamortize">Lower my {freqWord(a)} {t('payment').toLowerCase()}</option><option value="shorten">Keep my {t('payment').toLowerCase()}, finish sooner</option></select></div>
       </div>
       {amt > max + 0.004 && <div className="err">That is more than the full payoff of {money(max)}.</div>}
       {amt > 0 && amt <= max + 0.004 && <div style={{ overflowX: 'auto', marginTop: 12 }}><table className="tight"><thead><tr>
-        <th>Apply {money(amt)} to</th><th className="num">New weekly {t('payment').toLowerCase()}</th>
+        <th>Apply {money(amt)} to</th><th className="num">New {freqWord(a)} {t('payment').toLowerCase()}</th>
         <th className="num">Goes to {t('principal').toLowerCase()} / {t('finance').toLowerCase()}</th>
         <th className="num">{t('available')} after</th><th className="num">Still owed after</th>{requestAction && <th />}
       </tr></thead><tbody>
@@ -48,7 +48,7 @@ export default function PaydownCalc({ a, asOf, requestAction }) {
               <input type="hidden" name="effect" value={effect} /><button className="btn s p">Request</button></form></td>}
           </tr>); })}
       </tbody></table>
-      <div className="sub small" style={{ marginTop: 8 }}>Today: weekly {t('payment').toLowerCase()} {money(base.weeklyNow)}, {t('available').toLowerCase()} {money(base.available)}, still owed {money(base.payoff)}. Estimates only; the actual result depends on the date the payment clears.</div>
+      <div className="sub small" style={{ marginTop: 8 }}>Today: {freqWord(a)} {t('payment').toLowerCase()} {money(base.weeklyNow)}, {t('available').toLowerCase()} {money(base.available)}, still owed {money(base.payoff)}. Estimates only; the actual result depends on the date the payment clears.</div>
       </div>}
     </div>
   );

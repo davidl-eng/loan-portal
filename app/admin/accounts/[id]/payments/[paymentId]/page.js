@@ -32,7 +32,7 @@ export default async function EditPayment({ params, searchParams }) {
         <div><label>Paydown applies to</label><select name="target" defaultValue={p.target || r.a.pdTarget}>
           <option value="oldest">Oldest draws first</option><option value="newest">Newest draws first</option><option value="prorata">Pro rata</option>
           {r.a.draws.map((d, i) => <option key={d.id} value={d.id}>Draw #{i + 1} only</option>)}</select></div>
-        <div><label>Paydown effect</label><select name="effect" defaultValue={p.effect || r.a.pdEffect}><option value="reamortize">Lower the weekly payment</option><option value="shorten">Keep payment, finish sooner</option></select></div>
+        <div><label>Paydown effect</label><select name="effect" defaultValue={p.effect || r.a.pdEffect}><option value="reamortize">Lower the payment</option><option value="shorten">Keep payment, finish sooner</option></select></div>
         <div><label>Reference</label><input name="ref" defaultValue={p.ref || ''} /></div>
         <div><label>Trace number</label><input name="trace" defaultValue={p.trace || ''} /></div>
       </div>

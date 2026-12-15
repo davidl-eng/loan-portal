@@ -2,6 +2,10 @@ import Link from 'next/link';
 import { staffOnly } from './guard';
 import { loadAll, loadBrands } from '@/lib/data';
 import { money } from '@/lib/fmt';
+import { freqOf } from '@/lib/engine.mjs';
+
+// Collections per week: a daily account pays about 5 times a week.
+const perWeek = (r) => r.c.weeklyNow * (freqOf(r.a) === 'daily' ? 5 : 1);
 
 export const dynamic = 'force-dynamic';
 
@@ -26,14 +30,14 @@ export default async function Portfolio({ searchParams }) {
       <Kpi l="Outstanding principal" v={money(S((r) => r.c.outstanding))} />
       <Kpi l="Available" v={money(S((r) => r.c.available))} />
       <Kpi l="Total payoff (RTR)" v={money(S((r) => r.c.payoff))} />
-      <Kpi l="Weekly collections" v={money(S((r) => r.c.weeklyNow))} />
+      <Kpi l="Collections per week" v={money(S(perWeek))} s="daily accounts × 5" />
       <Kpi l="Past due" v={money(S((r) => r.c.pastDue))} s={`${pastDue.length} account${pastDue.length === 1 ? '' : 's'}`} />
     </div>
     <div className="card" style={{ marginTop: 16, overflowX: 'auto' }}>
       {rows.length === 0 ? <div className="empty">No accounts yet. <Link href="/admin/accounts/new">Create the first one</Link>.</div> :
       <table className="tight"><thead><tr>
         <th>Deal ID</th><th>Business</th><th>Brand</th><th>Type</th><th className="num">Line</th><th className="num">Outstanding</th>
-        <th className="num">Available</th><th className="num">Payoff (RTR)</th><th className="num">Weekly</th><th className="num">Past due</th><th>Status</th>
+        <th className="num">Available</th><th className="num">Payoff (RTR)</th><th className="num">Payment</th><th className="num">Past due</th><th>Status</th>
       </tr></thead><tbody>
         {rows.map(({ a, c }) => <tr key={a.id}>
           <td className="mono"><Link href={`/admin/accounts/${a.id}`}>{a.dealId}</Link></td>
@@ -41,7 +45,7 @@ export default async function Portfolio({ searchParams }) {
           <td className="small">{bname[a.brand] || a.brand}{a.funder ? <div className="sub">{a.funder}</div> : null}</td>
           <td>{a.mode === 'mca' ? 'MCA' : 'Loan'}</td>
           <td className="num">{money(a.limit)}</td><td className="num">{money(c.outstanding)}</td><td className="num">{money(c.available)}</td>
-          <td className="num">{money(c.payoff)}</td><td className="num">{money(c.weeklyNow)}</td>
+          <td className="num">{money(c.payoff)}</td><td className="num">{money(c.weeklyNow)}<span className="sub small">{freqOf(a) === 'daily' ? '/day' : '/wk'}</span></td>
           <td className="num">{c.pastDue > 0.004 ? <span className="tag bad">{money(c.pastDue)}</span> : '—'}</td>
           <td><span className={'tag ' + (a.status === 'active' ? 'ok' : 'warn')}>{a.status}</span></td>
         </tr>)}

@@ -1,4 +1,4 @@
-import { T } from '@/lib/engine.mjs';
+import { T, PER, freqOf } from '@/lib/engine.mjs';
 import { money, fdate, pct } from '@/lib/fmt';
 import { factorFromRate } from '@/lib/rates';
 
@@ -16,7 +16,7 @@ export function DrawTable({ a, c, staff, actions }) {
   if (!a.draws.length) return <div className="empty">No draws yet.</div>;
   const showRate = staff || a.mode === 'mca';
   const rateHead = staff ? 'Rate / factor' : 'Factor rate';
-  const rateCell = (d) => { const f = factorFromRate(d.rate, d.term).toFixed(4); return staff ? <>{pct(d.rate)}<div className="sub small">factor {f}</div></> : f; };
+  const rateCell = (d) => { const f = factorFromRate(d.rate, d.term, PER[freqOf(a)]).toFixed(4); return staff ? <>{pct(d.rate)}<div className="sub small">factor {f}</div></> : f; };
   const tot = (k) => a.draws.reduce((s, d) => s + (c.perDraw[d.id][k] || 0), 0);
   return (
     <div style={{ overflowX: 'auto' }}><table className="tight"><thead><tr>

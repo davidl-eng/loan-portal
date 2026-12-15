@@ -21,20 +21,20 @@ export function Pct({ name, defaultValue, required, placeholder }) {
 }
 
 // Annual rate, weeks and factor rate kept in step: change any one and the others follow.
-export function RateTermFactor({ rate, term, rateName = 'rate', termName = 'term', labels = {} }) {
+export function RateTermFactor({ rate, term, rateName = 'rate', termName = 'term', labels = {}, per = 52 }) {
   const [r, setR] = useState(rate != null ? (rate * 100).toFixed(4) : '');
   const [n, setN] = useState(term != null ? String(term) : '');
-  const f0 = factorFromRate(rate, term);
+  const f0 = factorFromRate(rate, term, per);
   const [f, setF] = useState(Number.isFinite(f0) ? f0.toFixed(4) : '');
-  const fromRate = (rv, nv) => { const x = factorFromRate(Number(clean(rv)) / 100, Number(nv)); setF(Number.isFinite(x) ? x.toFixed(4) : ''); };
+  const fromRate = (rv, nv) => { const x = factorFromRate(Number(clean(rv)) / 100, Number(nv), per); setF(Number.isFinite(x) ? x.toFixed(4) : ''); };
   return (<>
     <div><label>{labels.rate || 'Annual interest rate %'}</label>
       <input name={rateName} inputMode="decimal" required value={r} onChange={(e) => { const v = clean(e.target.value); setR(v); fromRate(v, n); }} /></div>
-    <div><label>{labels.term || 'Term (weeks)'}</label>
+    <div><label>{labels.term || (per === 260 ? 'Term (daily payments)' : 'Term (weeks)')}</label>
       <input name={termName} inputMode="numeric" required value={n} onChange={(e) => { const v = e.target.value.replace(/\D/g, ''); setN(v); fromRate(r, v); }} /></div>
     <div><label>{labels.factor || 'Factor rate'}</label>
       <input name="factor" inputMode="decimal" value={f} onChange={(e) => { const v = clean(e.target.value); setF(v);
-        const x = rateFromFactor(Number(v), Number(n)); if (Number.isFinite(x)) setR((x * 100).toFixed(4)); }} />
+        const x = rateFromFactor(Number(v), Number(n), per); if (Number.isFinite(x)) setR((x * 100).toFixed(4)); }} />
       <div className="sub small">Total repaid per $1 drawn</div></div>
   </>);
 }
@@ -51,4 +51,18 @@ export function Evergreen({ evergreen, expires }) {
 
 export function ConfirmButton({ children, message, className = 'btn d', ...rest }) {
   return <button className={className} {...rest} onClick={(e) => { if (!confirm(message)) e.preventDefault(); }}>{children}</button>;
+}
+
+// Payment frequency, payment weekday (weekly only) and the default rate / term / factor, kept in step.
+export function FreqTerms({ freq = 'weekly', payDay = 1, rate, term, locked, days }) {
+  const [f, setF] = useState(freq);
+  const per = f === 'daily' ? 260 : 52;
+  return (<>
+    <div><label>Payment frequency</label>
+      {locked ? <><input type="hidden" name="pay_freq" value={f} /><input value={f === 'daily' ? 'Daily (business days)' : 'Weekly'} readOnly /><div className="sub small">Fixed once the account has draws.</div></>
+        : <select name="pay_freq" value={f} onChange={(e) => setF(e.target.value)}><option value="weekly">Weekly</option><option value="daily">Daily (business days, skips bank holidays)</option></select>}</div>
+    {f === 'weekly' ? <div><label>Payment day</label><select name="pay_day" defaultValue={String(payDay)}>{days.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></div>
+      : <input type="hidden" name="pay_day" value={payDay} />}
+    <RateTermFactor key={per} per={per} rate={rate} term={term} labels={{ rate: 'Annual interest rate %', factor: 'Factor rate (MCA)' }} />
+  </>);
 }
