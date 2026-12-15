@@ -8,3 +8,6 @@
 - [ ] Counsel review of the loan and MCA wording, disclosures, and syndication/broker agreements.
 - [ ] Move live deals from Ned and check every balance against Ned.
 - [ ] Bank / ACH file specifications confirmed with the bank.
+
+- [ ] Accounting: enter ACH settings from the bank's ACH agreement; send one small test file to the bank before live debits.
+- [ ] Accounting: match the ACH file and bank-activity import to the bank's NACHA specs and returns report once received.
