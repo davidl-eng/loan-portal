@@ -2,7 +2,7 @@
 
 - [x] Email sender: portal@trueline.capital via Resend (trueline.capital verified; DNS on Netlify).
 - [x] Publish the app at the main address (loan-portal-peach.vercel.app).
-- [ ] Connect a Trueline web address (e.g. portal.trueline.capital).
+- [x] Connect a Trueline web address: https://portal.trueline.capital
 - [ ] Remove the old demo at `/prototype/index.html`.
 - [ ] Supabase: Pro plan with daily backups; two-factor on every Supabase, Vercel, GitHub and Resend login.
 - [ ] Counsel review of the loan and MCA wording, disclosures, and syndication/broker agreements.
