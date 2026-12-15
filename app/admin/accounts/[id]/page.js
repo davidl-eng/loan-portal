@@ -9,6 +9,7 @@ import PaydownCalc from '@/app/paydown-calc';
 import { Kpi, DrawTable, PaymentTable } from '@/app/components';
 import { addDraw, addPayment, addFee, setPaymentStatus, markDisbursed, setStatus, decideRequest, deleteFee } from '../../actions';
 import { Money, Pct, RateTermFactor, ConfirmButton } from '@/app/inputs';
+import BankCard from './bank';
 
 export const dynamic = 'force-dynamic';
 
@@ -109,6 +110,8 @@ export default async function Account({ params, searchParams }) {
       </form>
       {a.fees.length > 0 && <div className="card"><h2>Fees</h2><table className="tight" style={{ marginTop: 12 }}><tbody>{a.fees.map((f) => <tr key={f.id}><td>{fdate(f.date)}</td><td>{f.desc}</td><td className="num">{money(f.amount)}</td>
           <td><form action={deleteFee}><Hidden /><input type="hidden" name="fee_id" value={f.id} /><ConfirmButton className="btn s d" message="Delete this fee?">Delete</ConfirmButton></form></td></tr>)}</tbody></table></div>}
+
+      {['owner', 'accounting'].includes(profile.role) && <BankCard sb={sb} accountId={a.id} />}
 
       <div className="card"><h2>Terms</h2>
         <div className="preview" style={{ marginTop: 0 }}>

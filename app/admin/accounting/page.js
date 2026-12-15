@@ -1,17 +1,219 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { staffOnly } from '../guard';
+import { loadAll } from '@/lib/data';
+import { compute } from '@/lib/engine.mjs';
+import { money, fdate, todayNY } from '@/lib/fmt';
+import { abaOk, dailyData, journalRows, glLines, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
+import { saveAchSettings, initiateDebits, markBatchSent, voidBatch } from './actions';
+import { ExcelButton, AchBuilder, BatchDownload, BankImport } from './client';
+import { ConfirmButton } from '@/app/inputs';
 
-export default async function Accounting() {
-  const { profile } = await staffOnly();
+export const dynamic = 'force-dynamic';
+const TABS = [['daily', 'Daily cash report'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['journal', 'Journal'], ['settings', 'ACH settings']];
+const Kpi = ({ l, v, s }) => <div className="card kpi"><div className="l">{l}</div><div className="v">{v}</div>{s && <div className="s">{s}</div>}</div>;
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+async function banksFor(sb) {
+  const { data } = await sb.from('bank_accounts').select('account_id,bank_name,routing,last4').eq('active', true);
+  return Object.fromEntries((data || []).map((b) => [b.account_id, { ok: abaOk(b.routing) && !!b.last4, label: `${b.bank_name || 'Bank'} ••${b.last4 || '??'}` }]));
+}
+
+export default async function Accounting({ searchParams }) {
+  const q = await searchParams;
+  const { sb, profile } = await staffOnly();
   if (!['owner', 'accounting'].includes(profile.role)) redirect('/admin');
-  return (<div className="card" style={{ maxWidth: 760 }}>
+  const tab = TABS.some(([k]) => k === q.tab) ? q.tab : 'daily';
+  const { data: s } = await sb.from('ach_settings').select('*').eq('id', 1).single();
+  const list = await loadAll(sb);
+  let body;
+  if (tab === 'daily') body = await Daily({ sb, q, list, s });
+  if (tab === 'bank') body = await Bank({ sb, q, list });
+  if (tab === 'ach') body = await Ach({ sb, list, s });
+  if (tab === 'journal') body = Journal({ q, list });
+  if (tab === 'settings') body = Settings({ s });
+  return (<>
     <h1>Accounting</h1>
-    <p className="sub">Being moved over from the demo now. This tab will hold:</p>
-    <ul className="sub">
-      <li>Daily cash report (money in / money out by deal and by return code, for the 2:30 cut-off)</li>
-      <li>Bank activity import: one spreadsheet of Deal ID + CLEARED or R-codes, posted to each deal's ledger</li>
-      <li>ACH (NACHA) files for the day's debits, and bank account / voided check records</li>
-      <li>Journal and GL exports to Excel</li>
-    </ul>
+    <div className="sub">Post actual payments and returns, build ACH files, and export to Excel. Everything here feeds the same balances customers see.</div>
+    <div className="tabs">{TABS.map(([k, l]) => <Link key={k} className={tab === k ? 'on' : ''} href={`/admin/accounting?tab=${k}`}>{l}</Link>)}</div>
+    {q.err && <div className="msg err" style={{ marginBottom: 12 }}>{q.err}</div>}
+    {q.ok && <div className="msg ok" style={{ marginBottom: 12 }}>{q.ok}</div>}
+    {body}
+  </>);
+}
+
+export async function Daily({ sb, q, list, s }) {
+  const D = /^\d{4}-\d{2}-\d{2}$/.test(q.date || '') ? q.date : todayNY(); const inc = q.inc !== '0';
+  const R = dailyData(list, D, inc, await banksFor(sb), compute);
+  const S = (k) => Math.round(R.deals.reduce((t, d) => t + d[k], 0) * 100) / 100;
+  const shown = R.deals.filter((d) => d.any || q.all === '1');
+  const debits = R.deals.filter((d) => d.debit > 0.004);
+  const nRet = Object.keys(R.codes).filter((k) => k !== 'CLEARED').reduce((n, k) => n + R.codes[k].n, 0);
+  const sheets = [
+    { sheet: 'Summary', data: [['Daily cash report', D], ['Effective date for new items', R.E], [], ['Money in', ''], ['Cleared', S('cleared')], ['Bounced', -S('ret')], ['Still in process', S('inproc')], [],
+      ['Money out / to initiate', ''], ['ACH debits to initiate', S('debit')], ['Draws to fund', -S('credit')], ['Net expected', Math.round((S('debit') - S('credit')) * 100) / 100]] },
+    { sheet: 'By deal', data: [['Deal ID', 'Deal', 'Cleared', 'Bounced', 'Codes', 'In process', 'Debit to initiate', 'Draw to fund', 'Past due + fees', 'Bank'],
+      ...R.deals.map((d) => [d.dealId, d.name, d.cleared, d.ret, d.retCodes, d.inproc, d.debit, d.credit, Math.round((d.past + d.fees) * 100) / 100, d.bank])] },
+    { sheet: 'By code', data: [['Code', 'Meaning', 'Items', 'Amount'], ...Object.entries(R.codes).map(([k, v]) => [k, k === 'CLEARED' ? 'Cleared' : RCODES[k] || '', v.n, v.amt])] },
+    { sheet: 'Detail', data: [['Section', 'Item', 'Deal ID', 'Deal', 'Code', 'Detail', 'Amount', 'Date', 'Reference / bank'], ...R.det] },
+  ];
+  return (<>
+    <div className="card"><form className="row" style={{ alignItems: 'flex-end' }}>
+      <input type="hidden" name="tab" value="daily" />
+      <div><h2 style={{ margin: 0 }}>Daily cash report</h2><div className="sub small">Run it at the bank cut-off ({s?.cutoff || '14:30'}). <b>Money in</b>: what cleared and bounced on the report date. <b>To initiate</b>: ACH debits and draw credits for {fdate(R.E)}.</div></div>
+      <div className="sp" />
+      <div><label>Report date</label><input type="date" name="date" defaultValue={D} style={{ width: 'auto' }} /></div>
+      <div><label>Debits include</label><select name="inc" defaultValue={inc ? '1' : '0'} style={{ width: 'auto' }}><option value="1">Scheduled + past due &amp; fees</option><option value="0">Scheduled only</option></select></div>
+      <button className="btn">Run</button>
+      <ExcelButton name={`Daily cash report ${D}`} sheets={sheets} />
+    </form></div>
+    <div className="grid g6" style={{ marginTop: 14 }}>
+      <Kpi l="Cleared" v={money(S('cleared'))} s={plural(R.codes.CLEARED?.n || 0, 'payment')} />
+      <Kpi l="Bounced" v={money(S('ret'))} s={plural(nRet, 'return')} />
+      <Kpi l="Still in process" v={money(S('inproc'))} s="initiated, not settled" />
+      <Kpi l="Debits to initiate" v={money(S('debit'))} s={'collect on ' + fdate(R.E)} />
+      <Kpi l="Draws to fund" v={money(S('credit'))} s={'send on ' + fdate(R.E)} />
+      <Kpi l="Net expected" v={money(Math.round((S('debit') - S('credit')) * 100) / 100)} s="debits less draw credits" />
+    </div>
+    <div className="grid" style={{ gridTemplateColumns: 'minmax(260px,1fr) 2fr', gap: 14, marginTop: 14 }}>
+      <div className="card"><h3>Money in by code · {fdate(D)}</h3><table><thead><tr><th>Code</th><th>Meaning</th><th className="num">Items</th><th className="num">Amount</th></tr></thead><tbody>
+        {Object.keys(R.codes).sort((x, y) => (x === 'CLEARED' ? -1 : y === 'CLEARED' ? 1 : x.localeCompare(y))).map((k) => <tr key={k}>
+          <td><span className={'tag ' + (k === 'CLEARED' ? 'ok' : 'bad')}>{k}</span></td><td className="small">{k === 'CLEARED' ? 'Cleared' : RCODES[k] || ''}</td><td className="num">{R.codes[k].n}</td><td className="num">{money(R.codes[k].amt)}</td></tr>)}
+        {!Object.keys(R.codes).length && <tr><td colSpan={4} className="empty">Nothing cleared or bounced on this date. Post the bank file under Bank activity.</td></tr>}
+      </tbody></table></div>
+      <div className="card"><h3>To initiate at the bank · effective {fdate(R.E)}</h3>
+        <form action={initiateDebits}><input type="hidden" name="effective" value={R.E} />
+          <table><thead><tr><th /><th>Deal ID</th><th>Deal</th><th>Type</th><th>Bank</th><th className="num">Amount</th></tr></thead><tbody>
+            {debits.map((d) => <tr key={d.id}><td><input type="checkbox" name="ids" value={d.id} defaultChecked={d.okBank} style={{ width: 'auto' }} /><input type="hidden" name={'amt_' + d.id} value={d.debit} /></td>
+              <td className="mono">{d.dealId}</td><td>{d.name}</td>
+              <td>Debit <span className="small sub">{d.sched > 0.004 ? money(d.sched) + ' scheduled' : ''}{inc && d.past + d.fees > 0.004 ? (d.sched > 0.004 ? ' + ' : '') + money(Math.round((d.past + d.fees) * 100) / 100) + ' past due/fees' : ''}</span></td>
+              <td>{d.okBank ? d.bank : <span className="tag bad">No valid bank account</span>}</td><td className="num">{money(d.debit)}</td></tr>)}
+            {R.deals.flatMap((d) => d.credits.map((x) => <tr key={x.drawId}><td /><td className="mono">{d.dealId}</td><td>{d.name}</td><td>Credit · Draw {x.n}</td><td>{d.okBank ? d.bank : <span className="tag bad">No valid bank account</span>}</td><td className="num">−{money(x.net)}</td></tr>))}
+            {!debits.length && !S('credit') && <tr><td colSpan={6} className="empty">Nothing to initiate for this date.</td></tr>}
+          </tbody></table>
+          {debits.length > 0 && <div className="row" style={{ marginTop: 10 }}><span className="sub small">Creates pending debits dated {fdate(R.E)} on each ticked deal (skips any already initiated). Draw credits are already queued in ACH batches.</span><div className="sp" /><button className="btn p">Initiate checked debits</button></div>}
+        </form>
+      </div>
+    </div>
+    <div className="card" style={{ marginTop: 14, overflowX: 'auto' }}>
+      <div className="row"><h3 style={{ margin: 0 }}>By deal</h3><div className="sp" />
+        <Link className="small" href={`/admin/accounting?${new URLSearchParams({ tab: 'daily', date: D, inc: inc ? '1' : '0', all: q.all === '1' ? '0' : '1' })}`}>{q.all === '1' ? 'Hide deals with no activity' : 'Show deals with no activity'}</Link></div>
+      <table className="tight" style={{ marginTop: 8 }}><thead><tr><th>Deal ID</th><th>Deal</th><th className="num">Cleared</th><th className="num">Bounced</th><th>Codes</th><th className="num">In process</th><th className="num">Debit to initiate</th><th className="num">Draw to fund</th><th className="num">Past due</th></tr></thead><tbody>
+        {shown.map((d) => <tr key={d.id}><td className="mono"><Link href={`/admin/accounts/${d.id}`}>{d.dealId}</Link></td><td>{d.name}</td><td className="num">{d.cleared ? money(d.cleared) : '—'}</td><td className="num">{d.ret ? money(d.ret) : '—'}</td>
+          <td>{d.retCodes && <span className="tag bad">{d.retCodes}</span>}</td><td className="num">{d.inproc ? money(d.inproc) : '—'}</td><td className="num">{d.debit > 0.004 ? money(d.debit) : '—'}</td><td className="num">{d.credit ? money(d.credit) : '—'}</td>
+          <td className="num">{d.past + d.fees > 0.004 ? money(Math.round((d.past + d.fees) * 100) / 100) : '—'}</td></tr>)}
+        {!shown.length && <tr><td colSpan={9} className="empty">No activity.</td></tr>}
+        <tr style={{ fontWeight: 600 }}><td /><td>Total</td><td className="num">{money(S('cleared'))}</td><td className="num">{money(S('ret'))}</td><td /><td className="num">{money(S('inproc'))}</td><td className="num">{money(S('debit'))}</td><td className="num">{money(S('credit'))}</td><td className="num">{money(Math.round((S('past') + S('fees')) * 100) / 100)}</td></tr>
+      </tbody></table>
+    </div>
+  </>);
+}
+
+export async function Bank({ sb, q, list }) {
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(q.from || '') ? q.from : new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+  let hq = sb.from('bank_activity').select('*, bank_imports(file_name)').gte('act_date', from).order('act_date', { ascending: false }).limit(1000);
+  if (q.deal) hq = hq.eq('account_id', q.deal);
+  if (q.code === 'CLEARED') hq = hq.eq('code', 'CLEARED'); else if (q.code === 'RET') hq = hq.neq('code', 'CLEARED'); else if (q.code) hq = hq.eq('code', q.code);
+  const { data: hist } = await hq;
+  const accounts = list.map(({ a }) => ({ id: a.id, dealId: a.dealId, name: a.name, nsfFee: a.nsfFee, payments: a.payments }));
+  const nm = Object.fromEntries(list.map(({ a }) => [a.id, a.name]));
+  const H = hist || [];
+  return (<>
+    <BankImport accounts={accounts} />
+    <div className="card" style={{ marginTop: 14, overflowX: 'auto' }}>
+      <form className="row"><input type="hidden" name="tab" value="bank" /><h3 style={{ margin: 0 }}>Bank activity history</h3><div className="sp" />
+        <select name="deal" defaultValue={q.deal || ''} style={{ width: 'auto' }}><option value="">All deals</option>{list.map(({ a }) => <option key={a.id} value={a.id}>{a.dealId} {a.name}</option>)}</select>
+        <select name="code" defaultValue={q.code || ''} style={{ width: 'auto' }}><option value="">Cleared + bounces</option><option value="CLEARED">Cleared only</option><option value="RET">Bounces only</option>{Object.keys(RCODES).map((k) => <option key={k}>{k}</option>)}</select>
+        <input type="date" name="from" defaultValue={from} style={{ width: 'auto' }} /><button className="btn">Filter</button>
+        <ExcelButton name="Bank activity" sheets={[{ sheet: 'Bank activity', data: [['Bank date', 'Deal ID', 'Deal', 'Amount', 'Code', 'Reason', 'Trace / reference', 'Applied to', 'File', 'Posted'],
+          ...H.map((h) => [h.act_date, h.deal_id, nm[h.account_id] || '', Number(h.amount), h.code, h.code === 'CLEARED' ? '' : RCODES[h.code] || '', h.trace || '', h.applied || '', h.bank_imports?.file_name || '', h.created_at.slice(0, 10)])] }]} />
+      </form>
+      <table className="tight" style={{ marginTop: 8 }}><thead><tr><th>Bank date</th><th>Deal ID</th><th>Deal</th><th className="num">Amount</th><th>Code</th><th>Reason</th><th>Trace / ref</th><th>Applied to</th><th>File</th><th>Posted</th></tr></thead><tbody>
+        {H.map((h) => <tr key={h.id}><td className="nw">{fdate(h.act_date)}</td><td className="mono">{h.deal_id}</td><td><Link href={`/admin/accounts/${h.account_id}`}>{nm[h.account_id] || '—'}</Link></td><td className="num">{money(Number(h.amount))}</td>
+          <td><span className={'tag ' + (h.code === 'CLEARED' ? 'ok' : 'bad')}>{h.code}</span></td><td className="small">{h.code === 'CLEARED' ? '' : RCODES[h.code] || ''}</td><td>{h.trace}</td><td className="small">{h.applied}</td><td className="small">{h.bank_imports?.file_name}</td><td className="nw small">{fdate(h.created_at.slice(0, 10))}</td></tr>)}
+        {!H.length && <tr><td colSpan={10} className="empty">No bank activity posted in this range.</td></tr>}
+      </tbody></table>
+    </div>
+  </>);
+}
+
+export async function Ach({ sb, list, s }) {
+  const banks = await banksFor(sb); const eff = nextBizDay(todayNY());
+  const debits = [], credits = [];
+  for (const { a, c } of list) {
+    const b = banks[a.id] || { ok: false, label: '' };
+    a.payments.filter((p) => p.status === 'pending' && (p.method || 'ACH') === 'ACH' && !p.batchId).forEach((p) => debits.push({ id: p.id, dealId: a.dealId, name: a.name, date: p.date, amount: p.amount, ok: b.ok, bank: b.label }));
+    a.draws.filter((d) => !d.disbursed && !d.batchId).forEach((d) => credits.push({ id: d.id, dealId: a.dealId, name: a.name, date: d.date, amount: c.perDraw[d.id].net, n: a.draws.indexOf(d) + 1, ok: b.ok, bank: b.label }));
+  }
+  const { data: batches } = await sb.from('ach_batches').select('*').order('created_at', { ascending: false }).limit(100);
+  return (<>
+    <div className="card"><h2>New ACH file</h2>
+      <p className="sub small">Pending ACH debits and draws waiting to be funded. Building a file assigns trace numbers and puts the items in a batch. Upload the file to the bank, then mark the batch sent.</p>
+      <AchBuilder debits={debits} credits={credits} effective={eff} ready={settingsReady(s)} />
+    </div>
+    <div className="card" style={{ marginTop: 14, overflowX: 'auto' }}><h3>Batches</h3>
+      <table><thead><tr><th>Created</th><th>Effective</th><th className="num">Debits</th><th className="num">Credits</th><th>Status</th><th /></tr></thead><tbody>
+        {(batches || []).map((b) => <tr key={b.id}><td className="nw">{fdate(b.created_at.slice(0, 10))}</td><td className="nw">{fdate(b.effective)}</td>
+          <td className="num">{b.debit_count} · {money(Number(b.debit_total))}</td><td className="num">{b.credit_count} · {money(Number(b.credit_total))}</td>
+          <td><span className={'tag ' + (b.status === 'sent' ? 'ok' : b.status === 'void' ? '' : 'warn')}>{b.status === 'created' ? 'Not sent yet' : b.status === 'sent' ? 'Sent' : 'Void'}</span></td>
+          <td className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>{b.status !== 'void' && <BatchDownload id={b.id} />}
+            {b.status === 'created' && <form action={markBatchSent}><input type="hidden" name="batch_id" value={b.id} /><button className="btn s p">Mark sent</button></form>}
+            {b.status === 'created' && <form action={voidBatch}><input type="hidden" name="batch_id" value={b.id} /><ConfirmButton className="btn s d" message="Void this batch? Its items go back in the queue.">Void</ConfirmButton></form>}</td></tr>)}
+        {!batches?.length && <tr><td colSpan={6} className="empty">No ACH batches yet.</td></tr>}
+      </tbody></table>
+    </div>
+  </>);
+}
+
+export function Journal({ q, list }) {
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(q.to || '') ? q.to : todayNY();
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(q.from || '') ? q.from : new Date(Date.parse(to) - 30 * 864e5).toISOString().slice(0, 10);
+  const rows = journalRows(list).filter((r) => r.date >= from && r.date <= to && (!q.deal || r.accountId === q.deal) && (!q.type || r.type === q.type));
+  const S = (k) => Math.round(rows.reduce((t, r) => t + (r[k] || 0), 0) * 100) / 100;
+  const gl = glLines(rows);
+  const sumOf = (f, k) => Math.round(rows.filter(f).reduce((t, r) => t + (r[k] || 0), 0) * 100) / 100;
+  const P = (k) => sumOf((r) => r.type === 'Payment' || r.type === 'Paydown', k), D = (k) => sumOf((r) => r.type === 'Draw' && r.status === 'Funded', k);
+  return (<>
+    <div className="card"><form className="row" style={{ alignItems: 'flex-end' }}><input type="hidden" name="tab" value="journal" />
+      <div><label>From</label><input type="date" name="from" defaultValue={from} style={{ width: 'auto' }} /></div>
+      <div><label>To</label><input type="date" name="to" defaultValue={to} style={{ width: 'auto' }} /></div>
+      <div><label>Deal</label><select name="deal" defaultValue={q.deal || ''} style={{ width: 'auto' }}><option value="">All deals</option>{list.map(({ a }) => <option key={a.id} value={a.id}>{a.dealId} {a.name}</option>)}</select></div>
+      <div><label>Type</label><select name="type" defaultValue={q.type || ''} style={{ width: 'auto' }}><option value="">All</option>{['Draw', 'Payment', 'Paydown', 'Fee billed'].map((t) => <option key={t}>{t}</option>)}</select></div>
+      <button className="btn">Filter</button><div className="sp" />
+      <ExcelButton name={`Journal ${from} to ${to}`} sheets={[{ sheet: 'Journal', data: [['Date', 'Deal ID', 'Deal', 'Type', 'Memo', 'Reference', 'Amount', 'Cash in', 'Cash out', 'Principal / purchase price', 'Interest / discount', 'Fees', 'Status'],
+        ...rows.map((r) => [r.date, r.dealId, r.name, r.type, r.memo, r.ref, r.amount, r.cashIn, r.cashOut, r.prin, r.fin, r.fee, r.status])] }]} />
+      <ExcelButton name={`GL entries ${from} to ${to}`} label="Export GL entries" sheets={[{ sheet: 'GL', data: [['Date', 'Deal ID', 'Deal', 'Type', 'Reference', 'Account', 'Account name', 'Debit', 'Credit'], ...gl] }]} />
+    </form></div>
+    <div className="grid g6" style={{ marginTop: 14 }}>
+      <Kpi l="Cash in" v={money(S('cashIn'))} /><Kpi l="Cash out (draws funded)" v={money(S('cashOut'))} />
+      <Kpi l="Principal / purchase price" v={money(-P('prin'))} s="collected" /><Kpi l="Interest / discount" v={money(P('fin'))} s="collected" />
+      <Kpi l="Fees collected" v={money(P('fee'))} s="from payments" /><Kpi l="Draw fees withheld" v={money(D('fee'))} s="at funding" />
+    </div>
+    <div className="card" style={{ marginTop: 14, overflowX: 'auto' }}>
+      <table className="tight"><thead><tr><th>Date</th><th>Deal ID</th><th>Deal</th><th>Type</th><th>Memo</th><th className="num">Amount</th><th className="num">Cash in</th><th className="num">Cash out</th><th className="num">Principal</th><th className="num">Interest</th><th className="num">Fees</th><th>Status</th></tr></thead><tbody>
+        {rows.map((r, i) => <tr key={i}><td className="nw">{fdate(r.date)}</td><td className="mono">{r.dealId}</td><td>{r.name}</td><td>{r.type}</td><td className="small">{r.memo}</td><td className="num">{money(r.amount)}</td>
+          <td className="num">{r.cashIn ? money(r.cashIn) : '—'}</td><td className="num">{r.cashOut ? money(r.cashOut) : '—'}</td><td className="num">{r.prin ? money(r.prin) : '—'}</td><td className="num">{r.fin ? money(r.fin) : '—'}</td><td className="num">{r.fee ? money(r.fee) : '—'}</td><td className="small">{r.status}</td></tr>)}
+        {!rows.length && <tr><td colSpan={12} className="empty">No entries in this range.</td></tr>}
+      </tbody></table>
+    </div>
+  </>);
+}
+
+export function Settings({ s }) {
+  const F = ({ n, l, hint, ...p }) => <div><label>{l}</label><input name={n} defaultValue={s?.[n] || ''} {...p} />{hint && <div className="sub small">{hint}</div>}</div>;
+  return (<div className="card" style={{ maxWidth: 820 }}><h2>ACH settings</h2>
+    <p className="sub small">From your bank's ACH (Treasury) agreement. Only Owner and Accounting can see or change these. Every change is in the audit log.</p>
+    <form action={saveAchSettings} className="grid g2">
+      <F n="odfi_name" l="Bank name (ODFI)" required maxLength={23} />
+      <F n="odfi_routing" l="Bank routing number" required inputMode="numeric" maxLength={9} hint="9 digits; checked automatically" />
+      <F n="origin_name" l="Company name (as the bank has it)" required maxLength={16} hint="16 characters max" />
+      <F n="company_id" l="Company ID" required maxLength={10} hint="Usually 10 characters, often 1 + your EIN" />
+      <F n="imm_origin" l="Immediate origin" maxLength={10} hint="Only if the bank gave one; otherwise the Company ID is used" />
+      <div><label>Entry class (SEC code)</label><select name="sec" defaultValue={s?.sec || 'CCD'}><option value="CCD">CCD (business accounts)</option><option value="PPD">PPD (consumer accounts)</option><option value="WEB">WEB</option></select></div>
+      <F n="debit_desc" l="Debit description" maxLength={10} hint="Shows on the customer's statement, 10 characters" />
+      <F n="credit_desc" l="Draw credit description" maxLength={10} />
+      <F n="cutoff" l="Bank cut-off time" type="time" />
+      <div style={{ alignSelf: 'flex-end' }}><button className="btn p">Save ACH settings</button></div>
+    </form>
   </div>);
 }

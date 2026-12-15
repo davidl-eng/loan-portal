@@ -6,7 +6,7 @@ export default async function AdminLayout({ children }) {
   const { user, profile } = await staffOnly();
   const owner = profile.role === 'owner';
   return (<>
-    <Header links={[['/admin', 'Portfolio'], ['/admin/accounts/new', 'New account'], ...(owner ? [['/admin/people', 'People']] : [])]} who={`${user.email} · ${profile.role}`} />
+    <Header links={[['/admin', 'Portfolio'], ['/admin/accounts/new', 'New account'], ...(profile.role === 'accounting' ? [['/admin/accounting', 'Accounting']] : []), ...(owner ? [['/admin/people', 'People']] : [])]} who={`${user.email} · ${profile.role}`} />
     <main>
       {owner && <div style={{ marginBottom: 18 }}><Switcher /></div>}
       {children}

@@ -1,0 +1,181 @@
+'use server';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { staffOnly } from '../guard';
+import { loadAll } from '@/lib/data';
+import { todayNY } from '@/lib/fmt';
+import { abaOk, buildNacha, matchBankRows, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
+
+// Accounting writes: owner and accounting only. The database enforces the same rule.
+async function acctOnly() {
+  const w = await staffOnly();
+  if (!['owner', 'accounting'].includes(w.profile.role)) throw new Error('Only owner or accounting can do this');
+  return w;
+}
+const go = (tab, msg) => redirect(`/admin/accounting?${new URLSearchParams({ tab, ...msg })}`);
+const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
+const nowNY = () => new Date().toLocaleString('en-US', { timeZone: 'America/New_York', hour12: false, hour: '2-digit', minute: '2-digit' }).replace(/\D/g, '').slice(-4);
+
+export async function saveAchSettings(fd) {
+  const { sb } = await acctOnly();
+  const g = (k) => String(fd.get(k) || '').trim();
+  const row = { odfi_name: g('odfi_name'), odfi_routing: g('odfi_routing').replace(/\D/g, '') || null, imm_origin: g('imm_origin').replace(/\s/g, ''),
+    origin_name: g('origin_name'), company_id: g('company_id').replace(/\s/g, ''), sec: g('sec') || 'CCD',
+    debit_desc: g('debit_desc') || 'LOC PMT', credit_desc: g('credit_desc') || 'LOC DRAW', cutoff: g('cutoff') || '14:30', updated_at: new Date().toISOString() };
+  if (row.odfi_routing && !abaOk(row.odfi_routing)) go('settings', { err: 'That bank routing number fails the check-digit test. Check it against the ACH agreement.' });
+  const { error } = await sb.from('ach_settings').update(row).eq('id', 1);
+  if (error) go('settings', { err: error.message });
+  go('settings', { ok: 'ACH settings saved' });
+}
+
+// Bank account on a deal (routing, account number, voided check). Account number is write-only here.
+export async function saveBank(fd) {
+  const { sb } = await acctOnly();
+  const id = fd.get('account_id'); const back = (m) => redirect(`/admin/accounts/${id}?${new URLSearchParams(m)}#bank`);
+  const routing = String(fd.get('routing') || '').replace(/\D/g, ''); const num = String(fd.get('account_number') || '').replace(/\s/g, '');
+  if (routing && !abaOk(routing)) back({ err: 'Routing number fails the check-digit test' });
+  if (num && !/^[0-9A-Za-z-]{2,17}$/.test(num)) back({ err: 'Account number must be 2–17 letters or digits' });
+  const row = { holder: fd.get('holder') || null, bank_name: fd.get('bank_name') || null, routing: routing || null,
+    acct_type: fd.get('acct_type') === 'savings' ? 'savings' : 'checking', verified: fd.get('verified') || null };
+  if (num) row.account_number = num;
+  const file = fd.get('check');
+  if (file && typeof file === 'object' && file.size > 0) {
+    if (file.size > 10 * 1024 * 1024) back({ err: 'Voided check must be under 10 MB' });
+    if (!/^(image\/(png|jpeg|webp|gif)|application\/pdf)$/.test(file.type)) back({ err: 'Voided check must be a photo (JPG, PNG) or a PDF. iPhone HEIC photos: take a screenshot of the photo and upload that.' });
+    const path = `${id}/${Date.now()}-${String(file.name || 'check').replace(/[^A-Za-z0-9._-]/g, '_').slice(-60)}`;
+    const up = await sb.storage.from('voided-checks').upload(path, file, { contentType: file.type });
+    if (up.error) back({ err: 'Upload failed: ' + up.error.message });
+    row.voided_check_path = path;
+  }
+  const { data: cur } = await sb.from('bank_accounts').select('id').eq('account_id', id).eq('active', true).maybeSingle();
+  const r = cur ? await sb.from('bank_accounts').update(row).eq('id', cur.id) : await sb.from('bank_accounts').insert({ ...row, account_id: id });
+  if (r.error) back({ err: r.error.message });
+  revalidatePath(`/admin/accounts/${id}`);
+  back({ ok: 'Bank account saved' });
+}
+
+// Shows the full account number once; the database logs who looked.
+export async function revealBankNumber(accountId) {
+  const { sb } = await acctOnly();
+  const { data, error } = await sb.rpc('bank_numbers', { ids: [accountId], purpose: 'Viewed on account page' });
+  if (error) return { error: error.message };
+  return { number: data?.[0]?.account_number || '' };
+}
+
+// From the daily cash report: create pending ACH debits dated the effective date.
+export async function initiateDebits(fd) {
+  const { sb } = await acctOnly();
+  const eff = fd.get('effective'); if (!isDate(eff)) go('daily', { err: 'Bad effective date' });
+  const ids = fd.getAll('ids'); if (!ids.length) go('daily', { err: 'Tick at least one deal' });
+  const amounts = Object.fromEntries(ids.map((id) => [id, Number(fd.get('amt_' + id))]));
+  const { data: existing } = await sb.from('payments').select('account_id').in('account_id', ids).eq('pay_date', eff).eq('status', 'pending').eq('method', 'ACH');
+  const skip = new Set((existing || []).map((p) => p.account_id));
+  const rows = ids.filter((id) => !skip.has(id) && amounts[id] > 0).map((id) => ({ account_id: id, pay_date: eff, amount: Math.round(amounts[id] * 100) / 100,
+    status: 'pending', method: 'ACH', kind: 'regular', note: 'Initiated from daily cash report' }));
+  if (rows.length) { const { error } = await sb.from('payments').insert(rows); if (error) go('daily', { err: error.message }); }
+  go('ach', { ok: `${rows.length} debit${rows.length === 1 ? '' : 's'} created for ${eff}${skip.size ? `; ${skip.size} skipped (already initiated)` : ''}. Now build the ACH file.` });
+}
+
+async function batchItems(sb, { payIds, drawIds, purpose }) {
+  const all = await loadAll(sb);
+  const items = [];
+  for (const { a, c } of all) {
+    for (const p of a.payments) if (payIds.includes(p.id)) items.push({ credit: false, accountId: a.id, paymentId: p.id, amount: p.amount, name: a.name, indId: a.dealId, trace: p.trace });
+    for (const d of a.draws) if (drawIds.includes(d.id)) items.push({ credit: true, accountId: a.id, drawId: d.id, amount: c.perDraw[d.id].net, name: a.name, indId: a.dealId });
+  }
+  const ids = [...new Set(items.map((i) => i.accountId))];
+  const { data: nums, error } = ids.length ? await sb.rpc('bank_numbers', { ids, purpose }) : { data: [] };
+  if (error) throw new Error(error.message);
+  const by = Object.fromEntries((nums || []).map((b) => [b.account_id, b]));
+  const missing = items.filter((i) => !by[i.accountId] || !abaOk(by[i.accountId].routing) || !by[i.accountId].account_number);
+  items.forEach((i) => { const b = by[i.accountId] || {}; i.routing = b.routing; i.account = b.account_number; i.type = b.acct_type; });
+  return { items, missing };
+}
+
+export async function createAchBatch(_prev, fd) {
+  try {
+    const { sb } = await acctOnly();
+    const eff = fd.get('effective'); if (!isDate(eff)) return { error: 'Pick an effective date' };
+    const payIds = fd.getAll('pay'), drawIds = fd.getAll('draw');
+    if (!payIds.length && !drawIds.length) return { error: 'Tick at least one debit or draw' };
+    const { data: s } = await sb.from('ach_settings').select('*').eq('id', 1).single();
+    if (!settingsReady(s)) return { error: 'Fill in the ACH settings tab first (bank name, routing, company name and company ID).' };
+    const { items, missing } = await batchItems(sb, { payIds, drawIds, purpose: 'ACH file' });
+    if (missing.length) return { error: `No valid bank account on file for: ${[...new Set(missing.map((m) => m.indId))].join(', ')}` };
+    const f = buildNacha(items, eff, s, todayNY(), nowNY());
+    if (f.bad) return { error: 'File failed its format check; nothing was saved.' };
+    const deb = items.filter((i) => !i.credit), cr = items.filter((i) => i.credit);
+    const { data: b, error } = await sb.from('ach_batches').insert({ effective: eff, debit_count: deb.length, debit_total: f.totD, credit_count: cr.length, credit_total: f.totC }).select('id').single();
+    if (error) return { error: error.message };
+    for (const i of deb) await sb.from('payments').update({ batch_id: b.id, trace: i.trace, pay_date: eff }).eq('id', i.paymentId);
+    for (const i of cr) await sb.from('draws').update({ batch_id: b.id, disbursed_ref: 'ACH ' + i.trace }).eq('id', i.drawId);
+    revalidatePath('/admin/accounting');
+    return { ok: `Batch created: ${deb.length} debit${deb.length === 1 ? '' : 's'} ($${f.totD.toFixed(2)}), ${cr.length} credit${cr.length === 1 ? '' : 's'} ($${f.totC.toFixed(2)}).`,
+      file: f.text, name: `ACH-${eff}-${b.id.slice(0, 6)}.txt` };
+  } catch (e) { return { error: e.message }; }
+}
+
+// Re-create a batch's file (same items, same order, same traces).
+export async function downloadBatch(batchId) {
+  try {
+    const { sb } = await acctOnly();
+    const [{ data: s }, { data: b }, { data: ps }, { data: ds }] = await Promise.all([
+      sb.from('ach_settings').select('*').eq('id', 1).single(), sb.from('ach_batches').select('*').eq('id', batchId).single(),
+      sb.from('payments').select('id,trace').eq('batch_id', batchId), sb.from('draws').select('id,disbursed_ref').eq('batch_id', batchId)]);
+    const { items, missing } = await batchItems(sb, { payIds: ps.map((p) => p.id), drawIds: ds.map((d) => d.id), purpose: 'ACH file re-download' });
+    if (missing.length) return { error: 'A bank account in this batch is missing or invalid now' };
+    const tr = Object.fromEntries([...ps.map((p) => [p.id, p.trace]), ...ds.map((d) => [d.id, String(d.disbursed_ref || '').replace('ACH ', '')])]);
+    items.sort((x, y) => (x.credit - y.credit) || String(tr[x.paymentId || x.drawId]).localeCompare(String(tr[y.paymentId || y.drawId])));
+    const f = buildNacha(items, b.effective, s, b.created_at.slice(0, 10), nowNY());
+    return { file: f.text, name: `ACH-${b.effective}-${b.id.slice(0, 6)}.txt` };
+  } catch (e) { return { error: e.message }; }
+}
+
+export async function markBatchSent(fd) {
+  const { sb } = await acctOnly(); const id = fd.get('batch_id');
+  const { error } = await sb.from('ach_batches').update({ status: 'sent', sent_at: new Date().toISOString() }).eq('id', id).eq('status', 'created');
+  if (error) go('ach', { err: error.message });
+  await sb.from('draws').update({ disbursed: true }).eq('batch_id', id);
+  go('ach', { ok: 'Batch marked sent. Its draws are now funded; its debits stay pending until the bank file says cleared or returned.' });
+}
+
+export async function voidBatch(fd) {
+  const { sb } = await acctOnly(); const id = fd.get('batch_id');
+  const { data: b } = await sb.from('ach_batches').select('status').eq('id', id).single();
+  if (b?.status !== 'created') go('ach', { err: 'Only a batch that has not been sent can be voided' });
+  await sb.from('payments').update({ batch_id: null, trace: null }).eq('batch_id', id).eq('status', 'pending');
+  await sb.from('draws').update({ batch_id: null, disbursed_ref: null }).eq('batch_id', id).eq('disbursed', false);
+  await sb.from('ach_batches').update({ status: 'void' }).eq('id', id);
+  go('ach', { ok: 'Batch voided. Its debits and draws are back in the queue.' });
+}
+
+// Bank activity: the server re-checks every row against current data before posting.
+export async function postBankRows(_prev, fd) {
+  try {
+    const { sb } = await acctOnly();
+    const aoa = JSON.parse(fd.get('aoa') || '[]'); const assign = JSON.parse(fd.get('assign') || '{}'); const fileName = String(fd.get('file') || 'Pasted rows').slice(0, 120);
+    if (!Array.isArray(aoa) || aoa.length > 5000) return { error: 'File too large (5,000 rows max per post)' };
+    const all = await loadAll(sb); const rows = matchBankRows(aoa, all.map((x) => x.a), assign);
+    const go2 = rows.filter((x) => ['clear', 'new', 'ret'].includes(x.kind));
+    if (!go2.length) return { error: 'Nothing to post' };
+    const { data: imp, error: e1 } = await sb.from('bank_imports').insert({ file_name: fileName, rows_total: rows.length, rows_posted: go2.length }).select('id').single();
+    if (e1) return { error: e1.message };
+    for (const x of go2) {
+      let paymentId = x.paymentId, applied = '';
+      if (x.kind === 'clear') {
+        await sb.from('payments').update({ status: 'cleared', clear_date: x.date, bank_ref: x.ref || null }).eq('id', x.paymentId); applied = 'Cleared debit dated ' + x.payDate;
+      } else if (x.kind === 'new') {
+        const { data: p, error } = await sb.from('payments').insert({ account_id: x.accountId, pay_date: x.date, amount: x.amount, status: 'cleared', clear_date: x.date,
+          method: 'ACH', kind: 'regular', bank_ref: x.ref || null, note: x.note || 'From bank activity file' }).select('id').single();
+        if (error) return { error: error.message }; paymentId = p.id; applied = 'New cleared payment';
+      } else {
+        await sb.from('payments').update({ status: 'returned', ret_code: x.code, ret_date: x.date, bank_ref: x.ref || null, note: `${x.code} ${RCODES[x.code] || x.note || ''}`.trim() }).eq('id', x.paymentId);
+        applied = 'Returned debit dated ' + x.payDate;
+      }
+      await sb.from('bank_activity').insert({ import_id: imp.id, account_id: x.accountId, deal_id: x.dealId, act_date: x.date, amount: x.amount, code: x.code,
+        trace: x.ref || null, note: x.note || null, result: x.kind === 'clear' ? 'cleared' : x.kind === 'new' ? 'new' : 'returned', payment_id: paymentId, applied });
+    }
+    revalidatePath('/admin'); revalidatePath('/admin/accounting');
+    return { ok: `${go2.length} row${go2.length === 1 ? '' : 's'} posted to deal ledgers; ${rows.length - go2.length} not posted.` };
+  } catch (e) { return { error: e.message }; }
+}
