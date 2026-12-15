@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function Account({ params, searchParams }) {
   const { id } = await params; const q = await searchParams;
-  const { sb } = await staffOnly();
+  const { sb, profile } = await staffOnly();
   const r = await loadOne(sb, id);
   if (!r) notFound();
   const { a, c, requests } = r; const today = todayNY();
@@ -42,6 +42,7 @@ export default async function Account({ params, searchParams }) {
       <div className="sub small">Payments every {DAYS[a.payDay]} · {a.evergreen ? 'Evergreen line' : a.expires ? 'Line expires ' + fdate(a.expires) : 'No expiration set'}</div>
     </div><span className="sp" />
       <Link className="btn" href={`/admin/accounts/${a.id}/edit`}>Edit account &amp; terms</Link>
+      {profile.role === 'owner' && <Link className="btn" href={`/admin/view?id=${a.id}`}>View as customer</Link>}
       <form action={setStatus} className="row" style={{ gap: 6 }}><Hidden />
         <span className={'tag ' + (a.status === 'active' ? 'ok' : 'warn')}>{a.status}</span>
         <select name="status" defaultValue={a.status} style={{ width: 'auto' }}><option value="active">Active</option><option value="frozen">Frozen (no draws)</option><option value="closed">Closed</option></select>

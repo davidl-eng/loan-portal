@@ -1,0 +1,35 @@
+import { T } from '@/lib/engine.mjs';
+import { money, fdate, todayNY } from '@/lib/fmt';
+import { Kpi, DrawTable, PaymentTable } from '@/app/components';
+import PaydownCalc from '@/app/paydown-calc';
+import { Money } from '@/app/inputs';
+
+// The customer's screen. Staff previews pass no actions, so nothing can be sent from a preview.
+export default function CustomerView({ a, c, requests = [], q = {}, actions }) {
+  const paid = c.prinPaid + c.intPaid + c.feesPaid;
+  const open = requests.filter((x) => x.status === 'pending');
+  return (<>
+    <h1>{a.name}</h1><div className="sub">Account {a.dealId}</div>
+    {q.err && <div className="err">{q.err}</div>}{q.ok && <div className="note" style={{ marginTop: 12 }}>{q.ok}</div>}
+    <div className="grid g6" style={{ marginTop: 16 }}>
+      <Kpi hero l={T(a, 'available')} v={money(c.available)} s={`of ${money(a.limit)} ${T(a, 'limit').toLowerCase()}`} />
+      <Kpi l={'Total ' + T(a, 'payoff')} v={money(c.payoff)} s={T(a, 'rtr')} />
+      <Kpi l={T(a, 'next')} v={c.nextDate ? money(c.nextAmt) : '—'} s={c.nextDate ? fdate(c.nextDate) : ''} />
+      <Kpi l={T(a, 'paidToDate')} v={money(paid)} />
+    </div>
+    {c.pastDue > 0.004 && <div className="err card" style={{ marginTop: 12 }}>{T(a, 'pastDue')}: {money(c.pastDue)}. Please contact us.</div>}
+    <div className="card" style={{ marginTop: 16 }}><h2>My draws</h2><DrawTable a={a} c={c} /></div>
+    <div className="card" style={{ marginTop: 16 }}><h2>My {T(a, 'payments').toLowerCase()}</h2><PaymentTable a={a} c={c} /></div>
+    {c.payoff > 0.004 && <div className="card" style={{ marginTop: 16 }}><h2>Paydown calculator</h2>
+      <PaydownCalc a={a} asOf={todayNY()} requestAction={actions && a.status !== 'closed' ? actions.requestPaydown : null} /></div>}
+    <form action={actions?.requestDraw} className="card" style={{ marginTop: 16, maxWidth: 520 }}>
+      <h2>{T(a, 'reqDraw')}</h2>
+      <div className="sub small">Up to {money(c.available)} available. Each draw needs our approval and a signed confirmation.</div>
+      <label>Amount</label><Money name="amount" required />
+      <label>Note (optional)</label><input name="note" maxLength={500} />
+      <button className="btn p" style={{ marginTop: 12 }} disabled={!actions || a.status !== 'active'}>Send request</button>
+      {open.length > 0 && <div className="sub small" style={{ marginTop: 10 }}>Pending: {open.map((x) => money(x.amount)).join(', ')}</div>}
+    </form>
+    <div className="disc">{T(a, 'disclosure')}</div>
+  </>);
+}

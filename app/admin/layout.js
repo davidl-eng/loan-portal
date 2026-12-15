@@ -1,10 +1,15 @@
 import Header from '@/app/header';
 import { staffOnly } from './guard';
+import Switcher from './switcher';
 
 export default async function AdminLayout({ children }) {
   const { user, profile } = await staffOnly();
+  const owner = profile.role === 'owner';
   return (<>
-    <Header links={[['/admin', 'Portfolio'], ['/admin/accounts/new', 'New account'], ...(profile.role === 'owner' ? [['/admin/people', 'People']] : [])]} who={`${user.email} · ${profile.role}`} />
-    <main>{children}</main>
+    <Header links={[['/admin', 'Portfolio'], ['/admin/accounts/new', 'New account'], ...(owner ? [['/admin/people', 'People']] : [])]} who={`${user.email} · ${profile.role}`} />
+    <main>
+      {owner && <div style={{ marginBottom: 18 }}><Switcher /></div>}
+      {children}
+    </main>
   </>);
 }
