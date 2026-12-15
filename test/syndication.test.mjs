@@ -29,3 +29,45 @@ test('weekly payout: float fee and withholding, then clawback carries forward', 
   assert.deepEqual([p.available, p.contributionDue, p.withheld, p.net], [-50, 0, 0, -50]);
   assert.equal(suggestFloat(13000, 0.12), 30);
 });
+
+import { isPayWeek, partnerGl } from '../lib/syndication.mjs';
+test('fixed-rate investor paid monthly, and partner ledger balances', () => {
+  assert.equal(isPayWeek('2026-12-04', 'monthly'), true); // Nov 30 inside the week
+  assert.equal(isPayWeek('2026-12-11', 'monthly'), false);
+  assert.equal(isPayWeek('2027-01-01', 'quarterly'), true);
+  const S = [{ id: 'i1', name: 'Investor', return_type: 'fixed_rate', return_rate: 0.12, pay_freq: 'monthly', mgmt_fee_pct: 0.01 }];
+  const p = payoutsFor('2026-12-04', [], S, { contributions: [{ syndicator_id: 'i1', amount: 100000, pay_date: '2026-10-01', kind: 'capital' }] })[0];
+  assert.deepEqual([p.interest, p.mgmtFee, p.net], [1000, 83.33, 916.67]);
+  const gl = partnerGl({ synds: S, contributions: [{ syndicator_id: 'i1', amount: 100000, pay_date: '2026-10-01' }],
+    payouts: [{ syndicator_id: 'i1', status: 'paid', basis: 'fixed_rate', paid_date: '2026-12-04', interest: 1000, mgmt_fee: 83.33, net: 916.67 },
+      { syndicator_id: 'i1', status: 'paid', basis: 'deal_share', paid_date: '2026-12-11', prin_share: 300, fin_share: 200, fee: 10, trailing_comm: 5, float_fee: 20, mgmt_fee: 0, withheld: 100, carry: -15, net: 350 }],
+    brokerPayments: [{ broker_id: 'b', kind: 'upfront', status: 'done', amount: 2400, pay_date: '2026-11-02' }] });
+  const dr = gl.reduce((s, l) => s + l[6], 0), cr = gl.reduce((s, l) => s + l[7], 0);
+  assert.equal(Math.round(dr * 100), Math.round(cr * 100));
+});
+
+test('partner GL entries balance (debits = credits) for each entry type', async () => {
+  const { partnerGl } = await import('../lib/syndication.mjs');
+  const L = partnerGl({ synds: [{ id: 's1', name: 'Syn A', funding_account_id: 'f1' }], brokers: [{ id: 'b1', name: 'Brk' }], funding: [{ id: 'f1', name: 'Capital', gl_code: '1010' }],
+    contributions: [{ syndicator_id: 's1', amount: 10000, pay_date: '2026-12-01', kind: 'capital', funding_account_id: 'f1' }, { syndicator_id: 's1', amount: 1000, pay_date: '2026-12-10', kind: 'return_of_capital' }],
+    commissionShares: [{ date: '2026-12-02', who: 'Syn A', amount: 300 }],
+    payouts: [{ syndicator_id: 's1', status: 'paid', paid_date: '2026-12-12', basis: 'deal_share', prin_share: 800, fin_share: 300, carry: -20, fee: 22, trailing_comm: 11, float_fee: 5, mgmt_fee: 7, withheld: 100, net: 935 },
+      { syndicator_id: 's1', status: 'paid', paid_date: '2026-12-19', basis: 'fixed_rate', interest: 100, mgmt_fee: 10, net: 90 }],
+    brokerPayments: [{ broker_id: 'b1', kind: 'upfront', status: 'done', amount: 2400, pay_date: '2026-12-02' }, { broker_id: 'b1', kind: 'chargeback', status: 'approved', amount: 500, pay_date: '2026-12-20' }] });
+  const by = {}; for (const l of L) { const k = l[0] + l[2]; by[k] = (by[k] || 0) + l[6] - l[7]; }
+  for (const [k, v] of Object.entries(by)) assert.ok(Math.abs(v) < 0.005, k + ' out by ' + v);
+  assert.ok(L.some((l) => l[4] === '1010' && l[6] === 10000));
+  assert.ok(L.some((l) => l[4] === '4310' && l[7] === 5) && L.some((l) => l[4] === '5300' && l[6] === 100));
+});
+
+test('ACH credit file for payouts: credit batch, transaction code 22/32, totals', async () => {
+  const { buildFile, readFile } = await import('../lib/nacha.mjs');
+  const f = buildFile({ odfiRouting: '021000021', odfiName: 'TEST BANK', immOrigin: '1234567890', originName: 'TRUELINE', fileDate: '2026-12-15', hhmm: '1430', effective: '2026-12-16', addenda: false, startSeq: 5 },
+    [{ companyName: 'TRUELINE', companyId: '1234567890', sec: 'CCD', desc: 'SYNDPAYOUT', credit: true, entries: [
+      { routing: '021000021', account: '111222333', type: 'checking', amount: 935, name: 'Syn A', indId: 'SYN20261212' },
+      { routing: '011000015', account: '999888', type: 'savings', amount: 90.5, name: 'Syn B', indId: 'SYN20261212' }] }]);
+  assert.equal(f.bad, false); assert.equal(f.totals.credit, 1025.5); assert.equal(f.totals.debit, 0); assert.equal(f.nextSeq, 7);
+  const six = f.lines.filter((l) => l[0] === '6'); assert.equal(six[0].slice(1, 3), '22'); assert.equal(six[1].slice(1, 3), '32');
+  assert.equal(f.lines.find((l) => l[0] === '5').slice(1, 4), '220');
+  assert.equal(readFile(f.text).errors.length, 0);
+});

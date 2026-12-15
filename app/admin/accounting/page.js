@@ -7,6 +7,7 @@ import { loadAll } from '@/lib/data';
 import { compute } from '@/lib/engine.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import { abaOk, dailyData, journalRows, glLines, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
+import { syndicationRows, partnerGl } from '@/lib/syndication.mjs';
 import { saveAchSettings, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch } from './actions';
 import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch } from './client';
 import { ConfirmButton } from '@/app/inputs';
@@ -32,7 +33,7 @@ export default async function Accounting({ searchParams }) {
   if (tab === 'daily') body = await Daily({ sb, q, list, s });
   if (tab === 'bank') body = await Bank({ sb, q, list });
   if (tab === 'ach') body = await Ach({ sb, list, s });
-  if (tab === 'journal') body = Journal({ q, list });
+  if (tab === 'journal') body = await Journal({ q, list, sb });
   if (tab === 'settings') body = await Settings({ sb, s });
   if (tab === 'sheet') body = await Sheet({ sb, s });
   if (tab === 'morning') body = <MorningReports />;
@@ -170,12 +171,21 @@ export async function Ach({ sb, list, s }) {
   </>);
 }
 
-export function Journal({ q, list }) {
+export async function Journal({ q, list, sb }) {
   const to = /^\d{4}-\d{2}-\d{2}$/.test(q.to || '') ? q.to : todayNY();
   const from = /^\d{4}-\d{2}-\d{2}$/.test(q.from || '') ? q.from : new Date(Date.parse(to) - 30 * 864e5).toISOString().slice(0, 10);
   const rows = journalRows(list).filter((r) => r.date >= from && r.date <= to && (!q.deal || r.accountId === q.deal) && (!q.type || r.type === q.type));
   const S = (k) => Math.round(rows.reduce((t, r) => t + (r[k] || 0), 0) * 100) / 100;
-  const gl = glLines(rows);
+  // Syndicator and broker activity: capital in/out, payouts (fees, float and management fees earned; their share of income), commissions paid.
+  const [{ data: synds }, { data: brokers }, { data: parts }, { data: payouts }, { data: contribs }, { data: bpays }, { data: funding }] = await Promise.all([
+    sb.from('syndicators').select('*'), sb.from('brokers').select('*'), sb.from('participations').select('*'), sb.from('payouts').select('*'),
+    sb.from('contribution_payments').select('*'), sb.from('broker_payments').select('*'), sb.from('funding_accounts').select('*')]);
+  const sRows = syndicationRows(list, parts || [], synds || [], brokers || []).rows;
+  const pAll = partnerGl({ payouts: payouts || [], contributions: contribs || [], brokerPayments: bpays || [], synds: synds || [], brokers: brokers || [], funding: funding || [],
+    commissionShares: sRows.filter((r) => r.commShare > 0).map((r) => ({ date: r.drawDate, who: r.syndicator, ref: r.dealId, amount: r.commShare })) });
+  const pGl = q.deal || (q.type && q.type !== 'Syndication') ? [] : pAll.filter((l) => l[0] >= from && l[0] <= to);
+  const pBy = {}; for (const l of pGl) { const k = l[4] + ' ' + l[5].replace(/ \(.*\)$/, ''); const t = (pBy[k] ||= [0, 0]); t[0] += l[6]; t[1] += l[7]; }
+  const gl = [...(q.type === 'Syndication' ? [] : glLines(rows)), ...pGl.map((l) => [l[0], '', l[1], l[2], l[3], l[4], l[5], l[6], l[7]])].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
   const sumOf = (f, k) => Math.round(rows.filter(f).reduce((t, r) => t + (r[k] || 0), 0) * 100) / 100;
   const P = (k) => sumOf((r) => r.type === 'Payment' || r.type === 'Paydown', k), D = (k) => sumOf((r) => r.type === 'Draw' && r.status === 'Funded', k);
   return (<>
@@ -183,7 +193,7 @@ export function Journal({ q, list }) {
       <div><label>From</label><input type="date" name="from" defaultValue={from} style={{ width: 'auto' }} /></div>
       <div><label>To</label><input type="date" name="to" defaultValue={to} style={{ width: 'auto' }} /></div>
       <div><label>Deal</label><select name="deal" defaultValue={q.deal || ''} style={{ width: 'auto' }}><option value="">All deals</option>{list.map(({ a }) => <option key={a.id} value={a.id}>{a.dealId} {a.name}</option>)}</select></div>
-      <div><label>Type</label><select name="type" defaultValue={q.type || ''} style={{ width: 'auto' }}><option value="">All</option>{['Draw', 'Payment', 'Paydown', 'Fee billed'].map((t) => <option key={t}>{t}</option>)}</select></div>
+      <div><label>Type</label><select name="type" defaultValue={q.type || ''} style={{ width: 'auto' }}><option value="">All</option>{['Draw', 'Payment', 'Paydown', 'Fee billed', 'Syndication'].map((t) => <option key={t}>{t}</option>)}</select></div>
       <button className="btn">Filter</button><div className="sp" />
       <ExcelButton name={`Journal ${from} to ${to}`} sheets={[{ sheet: 'Journal', data: [['Date', 'Deal ID', 'Deal', 'Type', 'Memo', 'Reference', 'Amount', 'Cash in', 'Cash out', 'Principal / purchase price', 'Interest / discount', 'Fees', 'Status'],
         ...rows.map((r) => [r.date, r.dealId, r.name, r.type, r.memo, r.ref, r.amount, r.cashIn, r.cashOut, r.prin, r.fin, r.fee, r.status])] }]} />
@@ -194,6 +204,10 @@ export function Journal({ q, list }) {
       <Kpi l="Principal / purchase price" v={money(-P('prin'))} s="collected" /><Kpi l="Interest / discount" v={money(P('fin'))} s="collected" />
       <Kpi l="Fees collected" v={money(P('fee'))} s="from payments" /><Kpi l="Draw fees withheld" v={money(D('fee'))} s="at funding" />
     </div>
+    {pGl.length > 0 && <div className="card" style={{ marginTop: 14 }}><h3>Syndicators and brokers in this period</h3>
+      <table className="tight"><thead><tr><th>GL account</th><th className="num">Debit</th><th className="num">Credit</th></tr></thead><tbody>
+        {Object.entries(pBy).sort().map(([k, [dr, cr]]) => <tr key={k}><td>{k}</td><td className="num">{dr ? money(dr) : '—'}</td><td className="num">{cr ? money(cr) : '—'}</td></tr>)}</tbody></table>
+      <div className="sub small" style={{ marginTop: 6 }}>Income: 4300 servicing fees, 4310 float fees, 4320 management fees. Expense: 5100 syndicators' share of finance income, 5200 broker commission (net of what syndicators fund), 5300 fixed-rate investor interest. 2400 is syndicator capital; 2410 is due to / from syndicators. Account numbers are placeholders; map them to your chart of accounts. These lines are included in Export GL entries.</div></div>}
     <div className="card" style={{ marginTop: 14, overflowX: 'auto' }}>
       <table className="tight"><thead><tr><th>Date</th><th>Deal ID</th><th>Deal</th><th>Type</th><th>Memo</th><th className="num">Amount</th><th className="num">Cash in</th><th className="num">Cash out</th><th className="num">Principal</th><th className="num">Interest</th><th className="num">Fees</th><th>Status</th></tr></thead><tbody>
         {rows.map((r, i) => <tr key={i}><td className="nw">{fdate(r.date)}</td><td className="mono">{r.dealId}</td><td>{r.name}</td><td>{r.type}</td><td className="small">{r.memo}</td><td className="num">{money(r.amount)}</td>

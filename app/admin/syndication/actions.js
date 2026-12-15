@@ -16,24 +16,37 @@ const txt = (fd, k) => String(fd.get(k) || '').trim() || null;
 const toPage = (tab, m) => redirect(`/admin/syndication?${new URLSearchParams({ tab, ...m })}`);
 const toDeal = (id, m) => redirect(`/admin/accounts/${id}?${new URLSearchParams(m)}#syndication`);
 
+// Back to the partner page the form came from (only pages inside the admin area).
+function goBack(fd) { const b = String(fd.get('back') || ''); if (b.startsWith('/admin/syndication/partner?')) redirect(b + '&ok=' + encodeURIComponent('Saved')); }
+
 export async function saveSyndicator(fd) {
   const { sb } = await syndOnly();
   const id = fd.get('id'); const row = { name: txt(fd, 'name'), contact: txt(fd, 'contact'), email: txt(fd, 'email'), phone: txt(fd, 'phone'),
-    fee_pct: pct(fd.get('fee_pct') || 0), shares_comm: fd.get('shares_comm') === 'yes', active: fd.get('active') !== 'no' };
+    fee_pct: pct(fd.get('fee_pct') || 0), shares_comm: fd.get('shares_comm') === 'yes', active: fd.get('active') !== 'no',
+    return_type: fd.get('return_type') === 'fixed_rate' ? 'fixed_rate' : 'deal_share', return_rate: fd.get('return_rate') ? pct(fd.get('return_rate')) : null,
+    pay_freq: ['monthly', 'quarterly'].includes(fd.get('pay_freq')) ? fd.get('pay_freq') : 'weekly', mgmt_fee_pct: pct(fd.get('mgmt_fee_pct') || 0),
+    capital_commitment: fd.get('capital_commitment') ? money2(fd.get('capital_commitment')) : null, capital_date: isDate(fd.get('capital_date')) ? fd.get('capital_date') : null,
+    funding_account_id: fd.get('funding_account_id') || null, payout_method: ['wire', 'check'].includes(fd.get('payout_method')) ? fd.get('payout_method') : 'ach', profile_notes: txt(fd, 'profile_notes') };
+  if (row.return_type === 'fixed_rate' && !(row.return_rate > 0)) toPage('syndicators', { err: 'A fixed-rate investor needs an annual rate' });
   if (!row.name || !(row.fee_pct >= 0 && row.fee_pct < 1)) toPage('syndicators', { err: 'Name and a servicing fee between 0% and 100% are required' });
   const r = id ? await sb.from('syndicators').update(row).eq('id', id) : await sb.from('syndicators').insert(row);
   if (r.error) toPage('syndicators', { err: r.error.message });
-  revalidatePath('/admin/syndication'); toPage('syndicators', { ok: `Saved ${row.name}` });
+  revalidatePath('/admin/syndication');
+  goBack(fd);
+  toPage('syndicators', { ok: `Saved ${row.name}` });
 }
 
 export async function saveBroker(fd) {
   const { sb } = await syndOnly();
   const id = fd.get('id'); const row = { name: txt(fd, 'name'), contact: txt(fd, 'contact'), email: txt(fd, 'email'), phone: txt(fd, 'phone'),
-    upfront_pct: pct(fd.get('upfront_pct') || 0), trailing_pct: pct(fd.get('trailing_pct') || 0), active: fd.get('active') !== 'no' };
+    upfront_pct: pct(fd.get('upfront_pct') || 0), trailing_pct: pct(fd.get('trailing_pct') || 0), active: fd.get('active') !== 'no',
+    payout_method: ['wire', 'check'].includes(fd.get('payout_method')) ? fd.get('payout_method') : 'ach' };
   if (!row.name || !(row.upfront_pct >= 0 && row.upfront_pct < 1) || !(row.trailing_pct >= 0 && row.trailing_pct < 1)) toPage('brokers', { err: 'Name and commission rates between 0% and 100% are required' });
   const r = id ? await sb.from('brokers').update(row).eq('id', id) : await sb.from('brokers').insert(row);
   if (r.error) toPage('brokers', { err: r.error.message });
-  revalidatePath('/admin/syndication'); toPage('brokers', { ok: `Saved ${row.name}` });
+  revalidatePath('/admin/syndication');
+  goBack(fd);
+  toPage('brokers', { ok: `Saved ${row.name}` });
 }
 
 // The deal's broker, and this deal's commission rates if they differ from the broker's standard ones (blank = standard).
@@ -86,13 +99,15 @@ export async function savePayouts(fd) {
   if (Object.values(cur).some((p) => p.status === 'paid')) toPage('payouts', { week, err: 'Some payouts for this week are already marked paid; delete the drafts you want to redo instead.' });
   const later = (payouts || []).some((p) => p.week_ending > week);
   if (later) toPage('payouts', { week, err: 'Payouts exist for a later week. Work weeks in order.' });
-  const { rows } = syndicationRows(list, parts || [], synds || [], brokers || [], week);
+  const memo = {}; const rowsAt = (d) => (memo[d] ||= syndicationRows(list, parts || [], synds || [], brokers || [], d).rows);
+  const rows = rowsAt(week);
   const usable = (fees || []).filter((f) => !f.payout_id || Object.values(cur).some((p) => p.id === f.payout_id)).map((f) => ({ ...f, payout_id: null }));
-  const res = payoutsFor(week, rows, synds || [], { payouts: payouts || [], contributions: contributions || [], floatFees: usable, settings: settings || {} });
+  const res = payoutsFor(week, rows, synds || [], { payouts: payouts || [], contributions: contributions || [], floatFees: usable, settings: settings || {}, rowsAt });
   let n = 0;
   for (const p of res) {
-    if (p.net <= 0.004 && p.withheld <= 0.004 && p.floatFee <= 0.004) { if (cur[p.syndicatorId]) await sb.from('payouts').delete().eq('id', cur[p.syndicatorId].id); continue; }
+    if (p.net <= 0.004 && p.withheld <= 0.004 && p.floatFee <= 0.004 && p.mgmtFee <= 0.004) { if (cur[p.syndicatorId]) await sb.from('payouts').delete().eq('id', cur[p.syndicatorId].id); continue; }
     const row = { syndicator_id: p.syndicatorId, week_ending: week, earned: p.available, float_fee: p.floatFee, withheld: p.withheld, net: Math.max(0, p.net), status: 'draft',
+      basis: p.basis, gross: p.period.gross, prin_share: p.period.prin, fin_share: p.period.fin, fee: p.period.fee, trailing_comm: p.period.trailing, carry: p.period.carry, mgmt_fee: p.mgmtFee, interest: p.interest,
       lines: rows.filter((r) => r.syndicatorId === p.syndicatorId).map((r) => ({ dealId: r.dealId, drawDate: r.drawDate, share: r.share, gross: r.gross, fee: r.fee, trailing: r.trailing, net: r.net })) };
     const { data, error } = await sb.from('payouts').upsert(row, { onConflict: 'syndicator_id,week_ending' }).select('id').single();
     if (error) toPage('payouts', { week, err: error.message });
@@ -121,7 +136,8 @@ export async function deletePayout(fd) {
 export async function recordContribution(fd) {
   const { sb } = await syndOnly(); const amt = money2(fd.get('amount')); const date = fd.get('pay_date');
   if (!fd.get('syndicator_id') || !(amt > 0) || !isDate(date)) toPage('contributions', { err: 'Pick the syndicator, the amount received and the date' });
-  const { error } = await sb.from('contribution_payments').insert({ syndicator_id: fd.get('syndicator_id'), amount: amt, pay_date: date, ref: txt(fd, 'ref'), note: txt(fd, 'note') });
+  const { error } = await sb.from('contribution_payments').insert({ syndicator_id: fd.get('syndicator_id'), amount: amt, pay_date: date, ref: txt(fd, 'ref'), note: txt(fd, 'note'),
+    kind: fd.get('kind') === 'return_of_capital' ? 'return_of_capital' : 'capital', funding_account_id: fd.get('funding_account_id') || null });
   if (error) toPage('contributions', { err: error.message });
   revalidatePath('/admin/syndication'); toPage('contributions', { ok: 'Contribution recorded' });
 }

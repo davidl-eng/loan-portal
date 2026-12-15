@@ -8,10 +8,13 @@ import { Money } from '@/app/inputs';
 import { ConfirmButton } from '@/app/inputs';
 import { Pct } from '@/app/inputs';
 import { ExcelButton } from '../accounting/client';
+import { saveFundingAccount } from './partner-actions';
+import { PartnerAch } from './partner-client';
+import { nextBizDay } from '@/lib/ach.mjs';
 
 export const dynamic = 'force-dynamic';
 const pc = (x) => (Number(x) * 100).toFixed(2).replace(/\.00$/, '') + '%';
-const TABS = [['syndicators', 'Syndicators'], ['payouts', 'Weekly payouts'], ['contributions', 'Contributions'], ['approvals', 'Approvals'], ['brokers', 'Brokers'], ['deals', 'By deal']];
+const TABS = [['syndicators', 'Syndicators'], ['payouts', 'Weekly payouts'], ['contributions', 'Contributions'], ['approvals', 'Approvals'], ['brokers', 'Brokers'], ['pay', 'Pay (ACH)'], ['deals', 'By deal']];
 // Most recent Friday on or before a date
 const lastFriday = (iso) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 2) % 7)); return d.toISOString().slice(0, 10); };
 
@@ -20,9 +23,9 @@ export default async function Syndication({ searchParams }) {
   const { sb, profile } = await staffOnly();
   const canEdit = ['owner', 'accounting', 'underwriting'].includes(profile.role);
   const tab = TABS.some(([k]) => k === q.tab) ? q.tab : 'syndicators';
-  const [list, { data: synds }, { data: brokers }, { data: parts }, { data: payouts }, { data: contribs }, { data: floats }, { data: bpays }, { data: settings }] = await Promise.all([loadAll(sb), sb.from('syndicators').select('*').order('name'), sb.from('brokers').select('*').order('name'), sb.from('participations').select('*'),
+  const [list, { data: synds }, { data: brokers }, { data: parts }, { data: payouts }, { data: contribs }, { data: floats }, { data: bpays }, { data: settings }, { data: funding }] = await Promise.all([loadAll(sb), sb.from('syndicators').select('*').order('name'), sb.from('brokers').select('*').order('name'), sb.from('participations').select('*'),
     sb.from('payouts').select('*').order('week_ending', { ascending: false }), sb.from('contribution_payments').select('*').order('pay_date', { ascending: false }), sb.from('float_fees').select('*').order('created_at', { ascending: false }),
-    sb.from('broker_payments').select('*').order('created_at', { ascending: false }), sb.from('syndication_settings').select('*').eq('id', 1).maybeSingle()]);
+    sb.from('broker_payments').select('*').order('created_at', { ascending: false }), sb.from('syndication_settings').select('*').eq('id', 1).maybeSingle(), sb.from('funding_accounts').select('*').order('name')]);
   const today = todayNY(); const week = /^\d{4}-\d{2}-\d{2}$/.test(q.week || '') ? q.week : lastFriday(today);
   const sName = Object.fromEntries((synds || []).map((x) => [x.id, x.name])), bName = Object.fromEntries((brokers || []).map((x) => [x.id, x.name]));
   const pendingFloat = (floats || []).filter((f) => f.status === 'pending'), pendingCb = (bpays || []).filter((p) => p.kind === 'chargeback' && p.status === 'pending');
@@ -52,7 +55,8 @@ export default async function Syndication({ searchParams }) {
     {q.err && <div className="msg err">{q.err}</div>}{q.ok && <div className="msg ok">{q.ok}</div>}
     <div className="tabs" style={{ marginTop: 12 }}>{TABS.map(([k, l]) => <Link key={k} className={tab === k ? 'on' : ''} href={`/admin/syndication?tab=${k}`}>{l}{k === 'approvals' && pendingFloat.length + pendingCb.length > 0 ? ` (${pendingFloat.length + pendingCb.length})` : ''}</Link>)}</div>
     {tab === 'payouts' && await Payouts({ week, list, synds: synds || [], brokers: brokers || [], parts: parts || [], payouts: payouts || [], contribs: contribs || [], floats: floats || [], settings: settings || {}, canEdit, sName })}
-    {tab === 'contributions' && <Contributions {...{ rows, synds: synds || [], payouts: payouts || [], contribs: contribs || [], floats: floats || [], settings: settings || {}, canEdit, sName }} />}
+    {tab === 'contributions' && <Contributions {...{ rows, synds: synds || [], payouts: payouts || [], contribs: contribs || [], floats: floats || [], settings: settings || {}, canEdit, sName, funding: funding || [], bankRole: ['owner', 'accounting'].includes(profile.role) }} />}
+    {tab === 'pay' && await PayAch({ sb, profile, payouts: payouts || [], synds: synds || [], brokers: brokers || [], draws, bpays: bpays || [], today })}
     {tab === 'approvals' && <Approvals {...{ pendingFloat, pendingCb, floats: floats || [], bpays: bpays || [], sName, bName, list, canEdit }} />}
     {tab === 'brokers' && q.broker && <BrokerLedger {...{ b: (brokers || []).find((x) => x.id === q.broker), draws, bpays: bpays || [], canEdit, today }} />}
 
@@ -61,7 +65,7 @@ export default async function Syndication({ searchParams }) {
         {(synds || []).map((s) => { const t = byS[s.id] || {}; return <tr key={s.id}><td><b>{s.name}</b>{!s.active && <span className="tag warn" style={{ marginLeft: 6 }}>inactive</span>}<div className="sub small">{[s.contact, s.email].filter(Boolean).join(' · ')}</div></td>
           <td className="num">{pc(s.fee_pct)}</td><td className="small">{s.shares_comm ? 'Funds share' : 'We carry'}</td><td className="num">{t.n || 0}</td><td className="num">{money(t.contribution || 0)}</td><td className="num">{money(t.outstanding || 0)}</td>
           <td className="num">{money(t.gross || 0)}</td><td className="num">{money(t.net || 0)}</td><td className="num">{t.contribution ? (t.net / t.contribution).toFixed(2) + '×' : '—'}</td>
-          <td>{canEdit && <Link className="btn s" href={`/admin/syndication?tab=syndicators&edit=${s.id}`}>Edit</Link>}</td></tr>; })}
+          <td className="nw"><Link className="btn s p" href={`/admin/syndication/partner?kind=syndicator&id=${s.id}`}>Open</Link> {canEdit && <Link className="btn s" href={`/admin/syndication?tab=syndicators&edit=${s.id}`}>Edit</Link>}</td></tr>; })}
         {!synds?.length && <tr><td colSpan={10} className="empty">No syndicators yet.</td></tr>}</tbody></table></div>
       {canEdit && <div className="card"><h3>{edit && synds?.find((s) => s.id === edit) ? 'Edit syndicator' : 'Add a syndicator'}</h3><Syn key={edit || 'new'} s={synds?.find((s) => s.id === edit)} /></div>}
     </div>}
@@ -70,7 +74,7 @@ export default async function Syndication({ searchParams }) {
       <div className="card" style={{ overflowX: 'auto' }}><table className="tight"><thead><tr><th>Broker</th><th className="num">Upfront</th><th className="num">Trailing</th><th className="num">Deals</th><th className="num">Drawn</th><th className="num">Upfront earned</th><th className="num">Trailing earned</th><th /></tr></thead><tbody>
         {(brokers || []).map((b) => { const t = byB[b.id]; return <tr key={b.id}><td><b>{b.name}</b>{!b.active && <span className="tag warn" style={{ marginLeft: 6 }}>inactive</span>}<div className="sub small">{[b.contact, b.email].filter(Boolean).join(' · ')}</div></td>
           <td className="num">{pc(b.upfront_pct)}</td><td className="num">{pc(b.trailing_pct)}</td><td className="num">{t ? t.deals.size : 0}</td><td className="num">{money(t?.drawn || 0)}</td><td className="num">{money(t?.comm || 0)}</td><td className="num">{money(t?.trailing || 0)}</td>
-          <td className="nw"><Link className="btn s" href={`/admin/syndication?tab=brokers&broker=${b.id}`}>Commissions</Link> {canEdit && <Link className="btn s" href={`/admin/syndication?tab=brokers&edit=${b.id}`}>Edit</Link>}</td></tr>; })}
+          <td className="nw"><Link className="btn s p" href={`/admin/syndication/partner?kind=broker&id=${b.id}`}>Open</Link> <Link className="btn s" href={`/admin/syndication?tab=brokers&broker=${b.id}`}>Commissions</Link> {canEdit && <Link className="btn s" href={`/admin/syndication?tab=brokers&edit=${b.id}`}>Edit</Link>}</td></tr>; })}
         {!brokers?.length && <tr><td colSpan={8} className="empty">No brokers yet.</td></tr>}</tbody></table></div>
       {canEdit && <div className="card"><h3>{edit && brokers?.find((b) => b.id === edit) ? 'Edit broker' : 'Add a broker'}</h3><Brk key={edit || 'new'} b={brokers?.find((b) => b.id === edit)} /></div>}
     </div>}
@@ -87,10 +91,11 @@ export default async function Syndication({ searchParams }) {
 const D = (iso) => (iso ? fdate(iso) : '—');
 
 export async function Payouts({ week, list, synds, brokers, parts, payouts, contribs, floats, settings, canEdit, sName }) {
-  const { rows } = syndicationRows(list, parts, synds, brokers, week);
+  const memo = {}; const rowsAt = (d) => (memo[d] ||= syndicationRows(list, parts, synds, brokers, d).rows);
+  const rows = rowsAt(week);
   const cur = payouts.filter((p) => p.week_ending === week);
   const usable = floats.filter((f) => f.status === 'approved' && (!f.payout_id || cur.some((p) => p.id === f.payout_id))).map((f) => ({ ...f, payout_id: null }));
-  const calc = payoutsFor(week, rows, synds, { payouts, contributions: contribs, floatFees: usable, settings });
+  const calc = payoutsFor(week, rows, synds, { payouts, contributions: contribs, floatFees: usable, settings, rowsAt });
   const saved = Object.fromEntries(cur.map((p) => [p.syndicator_id, p]));
   const xl = [{ sheet: 'Payouts ' + week, data: [['Syndicator', 'Week ending', 'Available', 'Float fee', 'Withheld for contribution', 'Payout', 'Status', 'Paid', 'Reference'].map((v) => ({ value: v, fontWeight: 'bold' })),
     ...calc.map((p) => { const s = saved[p.syndicatorId]; return [p.name, week, p.available, s ? Number(s.float_fee) : p.floatFee, s ? Number(s.withheld) : p.withheld, s ? Number(s.net) : Math.max(0, p.net), s ? s.status : 'not saved', s?.paid_date || '', s?.ref || '']
@@ -101,7 +106,7 @@ export async function Payouts({ week, list, synds, brokers, parts, payouts, cont
       <ExcelButton name={`Syndicator payouts ${week}`} sheets={xl} /></form>
       <p className="sub small" style={{ marginTop: 8 }}>Each syndicator's share of payments cleared through this date, less their servicing fee and share of trailing broker commission, less what they've already been paid. Approved float fees come out first, then {settings.withhold === false ? 'nothing is withheld (withholding is off)' : 'any contribution they still owe'}. A returned payment after a payout reduces the next one.</p></div>
     <div className="card" style={{ overflowX: 'auto' }}><table className="tight"><thead><tr><th>Syndicator</th><th className="num">Collected (gross)</th><th className="num">Fee + trailing</th><th className="num">Already paid</th><th className="num">Available</th><th className="num">Float fee</th><th className="num">Withheld</th><th className="num">Payout</th><th>Status</th><th /></tr></thead><tbody>
-      {calc.map((p) => { const s = saved[p.syndicatorId]; return <tr key={p.syndicatorId}><td><b>{p.name}</b>{p.contributionDue > 0 && <div className="sub small">owes {money(p.contributionDue)} in contributions</div>}</td>
+      {calc.map((p) => { const s = saved[p.syndicatorId]; return <tr key={p.syndicatorId}><td><b>{p.name}</b>{p.basis === 'fixed_rate' && <div className="sub small">fixed rate: interest {money(p.interest)} on {money(p.capital)}</div>}{p.mgmtFee > 0 && <div className="sub small">management fee {money(p.mgmtFee)}</div>}{p.due === false && <div className="sub small">not a pay week ({synds.find((x) => x.id === p.syndicatorId)?.pay_freq})</div>}{p.contributionDue > 0 && <div className="sub small">owes {money(p.contributionDue)} in contributions</div>}</td>
         <td className="num">{money(p.thisWeek.gross)}</td><td className="num">{money(p.thisWeek.fee + p.thisWeek.trailing)}</td><td className="num">{money(p.distributed)}</td>
         <td className="num">{p.available < 0 ? <span className="tag bad">{money(p.available)} owed back</span> : money(p.available)}</td>
         <td className="num">{money(s ? Number(s.float_fee) : p.floatFee)}</td><td className="num">{money(s ? Number(s.withheld) : p.withheld)}</td><td className="num"><b>{money(s ? Number(s.net) : Math.max(0, p.net))}</b></td>
@@ -111,16 +116,17 @@ export async function Payouts({ week, list, synds, brokers, parts, payouts, cont
           <form action={deletePayout}><input type="hidden" name="id" value={s.id} /><input type="hidden" name="week" value={week} /><ConfirmButton className="btn s d" message="Delete this draft payout?">Delete draft</ConfirmButton></form></>}</td></tr>; })}
       {!calc.length && <tr><td colSpan={10} className="empty">No syndicators on any draw yet.</td></tr>}</tbody></table>
       {canEdit && calc.length > 0 && <form action={savePayouts} style={{ marginTop: 12 }}><input type="hidden" name="week" value={week} /><button className="btn p">Save payouts for week ending {D(week)}</button>
-        <span className="sub small" style={{ marginLeft: 8 }}>Saves drafts; re-saving recalculates any drafts for this week.</span></form>}</div>
+        <span className="sub small" style={{ marginLeft: 8 }}>Saves drafts; re-saving recalculates any drafts for this week. Pay drafts by ACH on the Pay (ACH) tab, or mark them paid here.</span></form>}</div>
     <div className="card"><h3>Payout history</h3><table className="tight"><thead><tr><th>Week ending</th><th>Syndicator</th><th className="num">Float fee</th><th className="num">Withheld</th><th className="num">Paid</th><th>Status</th></tr></thead><tbody>
       {payouts.slice(0, 60).map((p) => <tr key={p.id}><td><Link href={`/admin/syndication?tab=payouts&week=${p.week_ending}`}>{D(p.week_ending)}</Link></td><td>{sName[p.syndicator_id]}</td><td className="num">{money(Number(p.float_fee))}</td><td className="num">{money(Number(p.withheld))}</td><td className="num">{money(Number(p.net))}</td><td>{p.status === 'paid' ? `Paid ${D(p.paid_date)}` : 'Draft'}</td></tr>)}
       {!payouts.length && <tr><td colSpan={6} className="empty">No payouts yet.</td></tr>}</tbody></table></div>
   </div>);
 }
 
-export function Contributions({ rows, synds, payouts, contribs, floats, settings, canEdit, sName }) {
+export function Contributions({ rows, synds, payouts, contribs, floats, settings, canEdit, sName, funding = [], bankRole }) {
+  const F = Object.fromEntries(funding.map((f) => [f.id, f]));
   const by = synds.map((s) => { const mine = rows.filter((r) => r.syndicatorId === s.id); const owed = mine.reduce((t, r) => t + r.contribution, 0);
-    const recd = contribs.filter((c) => c.syndicator_id === s.id).reduce((t, c) => t + Number(c.amount), 0), held = payouts.filter((p) => p.syndicator_id === s.id).reduce((t, p) => t + Number(p.withheld), 0);
+    const recd = contribs.filter((c) => c.syndicator_id === s.id && c.kind !== 'return_of_capital').reduce((t, c) => t + Number(c.amount), 0), held = payouts.filter((p) => p.syndicator_id === s.id).reduce((t, p) => t + Number(p.withheld), 0);
     const pend = floats.filter((f) => f.syndicator_id === s.id && f.status === 'pending').reduce((t, f) => t + Number(f.amount), 0);
     return { s, owed, recd, held, due: Math.max(0, Math.round((owed - recd - held) * 100) / 100), pend }; }).filter((x) => x.owed || x.recd);
   return (<div className="grid" style={{ marginTop: 14 }}>
@@ -135,6 +141,8 @@ export function Contributions({ rows, synds, payouts, contribs, floats, settings
     {canEdit && <div className="grid g2">
       <div className="card"><h3>Record a contribution received</h3><form action={recordContribution} className="f2">
         <div><label>Syndicator</label><select name="syndicator_id" required>{synds.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
+        <div><label>Type</label><select name="kind"><option value="capital">Capital received</option><option value="return_of_capital">Capital returned to them</option></select></div>
+        <div><label>Our bank account</label><select name="funding_account_id"><option value="">—</option>{funding.filter((f) => f.active).map((f) => <option key={f.id} value={f.id}>{f.name}{f.last4 ? ' ••' + f.last4 : ''}</option>)}</select></div>
         <div><label>Amount</label><Money name="amount" required /></div><div><label>Date received</label><input type="date" name="pay_date" required /></div>
         <div><label>Reference</label><input name="ref" placeholder="Wire / ACH ref" /></div><div><label>Note</label><input name="note" /></div>
         <div style={{ alignSelf: 'end' }}><button className="btn p">Record</button></div></form></div>
@@ -143,8 +151,38 @@ export function Contributions({ rows, synds, payouts, contribs, floats, settings
         <div><label>Float rate (annual %)</label><Pct name="float_rate" defaultValue={(Number(settings.float_rate ?? 0.12) * 100).toFixed(2)} /></div>
         <input type="hidden" name="grace_days" value={settings.grace_days ?? 7} />
         <div style={{ alignSelf: 'end' }}><button className="btn">Save</button></div></form></div></div>}
-    <div className="card"><h3>Contributions received</h3><table className="tight"><tbody>{contribs.slice(0, 50).map((c) => <tr key={c.id}><td>{D(c.pay_date)}</td><td>{sName[c.syndicator_id]}</td><td className="num">{money(Number(c.amount))}</td><td className="small">{[c.ref, c.note].filter(Boolean).join(' · ')}</td></tr>)}
+    <div className="card"><h3>Contributions received</h3><table className="tight"><tbody>{contribs.slice(0, 50).map((c) => <tr key={c.id}><td>{D(c.pay_date)}</td><td>{sName[c.syndicator_id]}</td><td>{c.kind === 'return_of_capital' ? 'Returned' : 'Received'}</td><td className="num">{money(Number(c.amount))}</td><td className="small">{[F[c.funding_account_id]?.name, c.ref, c.note].filter(Boolean).join(' · ')}</td></tr>)}
       {!contribs.length && <tr><td className="empty">None yet.</td></tr>}</tbody></table></div>
+    <div className="card"><h3>Our bank accounts (where capital sits)</h3>
+      <table className="tight"><thead><tr><th>Name</th><th>Bank</th><th>Last 4</th><th>Purpose</th><th>GL cash account</th><th /></tr></thead><tbody>
+        {funding.map((f) => bankRole ? <tr key={f.id}><td colSpan={6}><form action={saveFundingAccount} className="row" style={{ gap: 4 }}><input type="hidden" name="id" value={f.id} />
+          <input name="name" defaultValue={f.name} style={{ width: 170 }} /><input name="bank_name" defaultValue={f.bank_name || ''} placeholder="Bank" style={{ width: 130 }} /><input name="last4" defaultValue={f.last4 || ''} placeholder="Last 4" style={{ width: 70 }} />
+          <input name="purpose" defaultValue={f.purpose || ''} placeholder="Purpose" style={{ width: 150 }} /><input name="gl_code" defaultValue={f.gl_code || ''} placeholder="e.g. 1010" style={{ width: 90 }} />
+          <select name="active" defaultValue={f.active ? 'yes' : 'no'} style={{ width: 'auto' }}><option value="yes">Active</option><option value="no">Inactive</option></select><button className="btn s">Save</button></form></td></tr>
+          : <tr key={f.id}><td>{f.name}</td><td>{f.bank_name}</td><td>{f.last4 && '••' + f.last4}</td><td>{f.purpose}</td><td>{f.gl_code}</td><td /></tr>)}
+        {!funding.length && <tr><td colSpan={6} className="empty">None yet.</td></tr>}</tbody></table>
+      {bankRole && <form action={saveFundingAccount} className="row" style={{ gap: 4, marginTop: 8 }}><input name="name" required placeholder="Name, e.g. Syndication capital" style={{ width: 170 }} /><input name="bank_name" placeholder="Bank" style={{ width: 130 }} />
+        <input name="last4" placeholder="Last 4" style={{ width: 70 }} /><input name="purpose" placeholder="Purpose" style={{ width: 150 }} /><input name="gl_code" placeholder="GL cash acct" style={{ width: 90 }} /><button className="btn s p">Add</button></form>}
+      <div className="sub small" style={{ marginTop: 6 }}>Only a name and the last 4 digits are kept here. The GL cash account is the account number in your books, used in the general-ledger export.</div></div>
+  </div>);
+}
+
+// Syndicator payouts (saved drafts, paid by ACH) and broker commissions due, built into one ACH credit file.
+export async function PayAch({ sb, profile, payouts, synds, brokers, draws, bpays, today }) {
+  if (!['owner', 'accounting'].includes(profile.role)) return <div className="card" style={{ marginTop: 14 }}>Only owner and accounting can build payout files.</div>;
+  const [{ data: banks }, { data: origs }] = await Promise.all([sb.from('partner_bank_accounts').select('id,syndicator_id,broker_id,last4').eq('active', true), sb.from('ach_originators').select('code,company_name').order('code')]);
+  const bankOf = (col, id) => (banks || []).find((b) => b[col] === id);
+  const items = [];
+  for (const p of payouts.filter((x) => x.status === 'draft' && Number(x.net) > 0)) { const s = synds.find((x) => x.id === p.syndicator_id); const bk = bankOf('syndicator_id', p.syndicator_id);
+    const ach = (s?.payout_method || 'ach') === 'ach';
+    items.push({ field: 'payout', value: p.id, payee: s?.name, what: `Payout, week ending ${D(p.week_ending)}`, amount: Number(p.net), ok: !!bk && ach, last4: bk?.last4, why: !ach ? `paid by ${s.payout_method}` : 'no bank account' }); }
+  for (const b of brokers) { const L = brokerLedger(draws, bpays, b.id); const bk = bankOf('broker_id', b.id); const ach = (b.payout_method || 'ach') === 'ach';
+    for (const r of L.rows.filter((r) => r.due > 0.004 && !r.pendingCb && !r.chargedBack)) items.push({ field: 'broker', value: `${b.id}|upfront|${r.d.id}|${r.due.toFixed(2)}`, payee: b.name, what: `Upfront commission · ${r.a.dealId} draw ${D(r.d.date)}`, amount: r.due, ok: !!bk && ach, last4: bk?.last4, why: !ach ? `paid by ${b.payout_method}` : 'no bank account' });
+    if (L.trailingDue > 0.004) items.push({ field: 'broker', value: `${b.id}|trailing||${L.trailingDue.toFixed(2)}`, payee: b.name, what: `Trailing commission through ${D(today)}`, amount: L.trailingDue, ok: !!bk && ach, last4: bk?.last4, why: !ach ? `paid by ${b.payout_method}` : 'no bank account' }); }
+  return (<div className="grid" style={{ marginTop: 14 }}>
+    <div className="card"><h3>Pay syndicators and brokers by ACH</h3>
+      <p className="sub small">Ticked items go into one ACH credit file (syndicator payouts and commissions in separate batches). Building it marks the payouts paid and records the commission payments, each with its trace number. Upload the file to the bank the same day. Save weekly payouts first; they appear here as drafts.</p>
+      <PartnerAch items={items} originators={origs || []} defaultOrig={(origs || []).some((o) => o.code === 'TrlnPmt') ? 'TrlnPmt' : origs?.[0]?.code} effective={nextBizDay(today)} /></div>
   </div>);
 }
 
