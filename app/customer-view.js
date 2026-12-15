@@ -20,8 +20,9 @@ export default function CustomerView({ a, c, requests = [], q = {}, actions }) {
     {c.pastDue > 0.004 && <div className="err card" style={{ marginTop: 12 }}>{T(a, 'pastDue')}: {money(c.pastDue)}. Please contact us.</div>}
     <div className="card" style={{ marginTop: 16 }}><h2>My draws</h2><DrawTable a={a} c={c} /></div>
     <div className="card" style={{ marginTop: 16 }}><h2>My {T(a, 'payments').toLowerCase()}</h2><PaymentTable a={a} c={c} /></div>
-    {c.payoff > 0.004 && <div className="card" style={{ marginTop: 16 }}><h2>Paydown calculator</h2>
-      <PaydownCalc a={a} asOf={todayNY()} requestAction={actions && a.status !== 'closed' ? actions.requestPaydown : null} /></div>}
+    {c.payoff > 0.004 && <details className="card fold" style={{ marginTop: 16 }}>
+      <summary><h2 style={{ display: 'inline' }}>Paydown calculator</h2> <span className="sub small">See how an extra payment would lower your weekly payment</span></summary>
+      <div style={{ marginTop: 12 }}><PaydownCalc a={a} asOf={todayNY()} requestAction={actions && a.status !== 'closed' ? actions.requestPaydown : null} /></div></details>}
     <form action={actions?.requestDraw} className="card" style={{ marginTop: 16, maxWidth: 520 }}>
       <h2>{T(a, 'reqDraw')}</h2>
       <div className="sub small">Up to {money(c.available)} available. Each draw needs our approval and a signed confirmation.</div>
