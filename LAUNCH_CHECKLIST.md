@@ -13,4 +13,3 @@
 - [ ] Company ID from the bank for Trueline (and Capital Assist, Swift, Camb if they debit in their own name); link each brand to its batch.
 - [ ] Send one small test file built by the portal to the bank before live debits.
 - [x] Morning bank reports read the bank's remittance and return reports (checked against 12/14).
-- [ ] Before other brands' merchants get logins: a web address and email sender per brand (e.g. portal.orangeadvance.com).

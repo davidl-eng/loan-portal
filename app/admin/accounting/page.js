@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { MorningReports } from './morning';
+import { BankAccountImport } from './banks';
 import { redirect } from 'next/navigation';
 import { staffOnly } from '../guard';
 import { loadAll } from '@/lib/data';
@@ -11,7 +12,7 @@ import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch } from '
 import { ConfirmButton } from '@/app/inputs';
 
 export const dynamic = 'force-dynamic';
-const TABS = [['sheet', 'Daily ACH file'], ['morning', 'Morning bank reports'], ['daily', 'Daily cash report'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['journal', 'Journal'], ['settings', 'ACH settings']];
+const TABS = [['sheet', 'Daily ACH file'], ['morning', 'Morning bank reports'], ['banks', 'Bank accounts'], ['daily', 'Daily cash report'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['journal', 'Journal'], ['settings', 'ACH settings']];
 const Kpi = ({ l, v, s }) => <div className="card kpi"><div className="l">{l}</div><div className="v">{v}</div>{s && <div className="s">{s}</div>}</div>;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -35,6 +36,7 @@ export default async function Accounting({ searchParams }) {
   if (tab === 'settings') body = await Settings({ sb, s });
   if (tab === 'sheet') body = await Sheet({ sb, s });
   if (tab === 'morning') body = <MorningReports />;
+  if (tab === 'banks') body = await Banks({ sb, list });
   return (<>
     <h1>Accounting</h1>
     <div className="sub">Post actual payments and returns, build ACH files, and export to Excel. Everything here feeds the same balances customers see.</div>
@@ -213,6 +215,22 @@ export async function Sheet({ sb, s }) {
         {!files?.length && <tr><td colSpan={7} className="empty">No files built here yet.</td></tr>}
       </tbody></table></div>
   </>);
+}
+
+export async function Banks({ sb, list }) {
+  const { data: banks } = await sb.from('bank_accounts').select('account_id, holder, bank_name, routing, last4, acct_type, voided_check_path').eq('active', true);
+  const by = Object.fromEntries((banks || []).map((b) => [b.account_id, b]));
+  const missing = list.filter(({ a }) => !by[a.id]?.routing || !by[a.id]?.last4).length;
+  return (<div className="grid">
+    <div className="card" style={{ overflowX: 'auto' }}><h3>Bank accounts on file</h3>
+      <p className="sub small">{missing ? `${missing} deal${missing === 1 ? '' : 's'} can't be debited yet.` : 'Every deal has a bank account.'} Click a deal to add or change its account and upload the voided check.</p>
+      <table className="tight"><thead><tr><th>Deal ID</th><th>Business</th><th>Holder</th><th>Bank</th><th>Routing</th><th>Account</th><th>Type</th><th>Voided check</th></tr></thead><tbody>
+        {list.map(({ a }) => { const b = by[a.id]; return <tr key={a.id}><td className="mono"><Link href={`/admin/accounts/${a.id}#bank`}>{a.dealId}</Link></td><td><Link href={`/admin/accounts/${a.id}#bank`}>{a.name}</Link></td>
+          {b?.routing ? <><td>{b.holder}</td><td>{b.bank_name}</td><td className="mono">{b.routing}</td><td className="mono">••{b.last4}</td><td>{b.acct_type}</td></> : <td colSpan={5}><span className="tag bad">No bank account</span></td>}
+          <td>{b?.voided_check_path ? <span className="tag ok">On file</span> : <span className="tag warn">Missing</span>}</td></tr>; })}
+      </tbody></table></div>
+    <BankAccountImport />
+  </div>);
 }
 
 export async function Settings({ sb, s }) {

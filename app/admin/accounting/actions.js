@@ -221,3 +221,24 @@ export async function saveBrandBatch(fd) {
   if (!data?.length) go('settings', { err: 'Only an owner can change which batch a brand uses.' });
   go('settings', { ok: `Saved ${code}` });
 }
+
+// Bulk bank-account import: rows of { dealId, holder, bank, routing, account, type }. Re-validated here; a deal's active
+// account is updated, or one is added. Rows with errors are skipped and reported back.
+export async function importBankAccounts(rows) {
+  const { sb } = await acctOnly();
+  if (!Array.isArray(rows) || !rows.length || rows.length > 2000) return { error: 'Nothing to import' };
+  const { data: accts } = await sb.from('accounts').select('id, deal_id');
+  const byDeal = Object.fromEntries((accts || []).map((a) => [a.deal_id.toUpperCase(), a.id]));
+  let saved = 0; const bad = [];
+  for (const [i, r] of rows.entries()) {
+    const id = byDeal[String(r.dealId || '').trim().toUpperCase()]; const routing = String(r.routing || '').replace(/\D/g, ''); const num = String(r.account || '').replace(/\s/g, '');
+    const why = !id ? 'unknown Deal ID' : !abaOk(routing) ? 'routing number fails the check-digit test' : !/^[0-9A-Za-z-]{2,17}$/.test(num) ? 'account number must be 2–17 letters or digits' : '';
+    if (why) { bad.push(`row ${i + 2}: ${why}`); continue; }
+    const row = { holder: r.holder || null, bank_name: r.bank || null, routing, account_number: num, acct_type: /sav/i.test(r.type || '') ? 'savings' : 'checking' };
+    const { data: cur } = await sb.from('bank_accounts').select('id').eq('account_id', id).eq('active', true).maybeSingle();
+    const res = cur ? await sb.from('bank_accounts').update(row).eq('id', cur.id) : await sb.from('bank_accounts').insert({ ...row, account_id: id });
+    if (res.error) bad.push(`row ${i + 2}: ${res.error.message}`); else saved++;
+  }
+  revalidatePath('/admin/accounting');
+  return { ok: `Saved ${saved} bank account${saved === 1 ? '' : 's'}.`, bad };
+}

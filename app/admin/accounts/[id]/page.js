@@ -43,6 +43,7 @@ export default async function Account({ params, searchParams }) {
       <div className="sub small">{freqOf(a) === 'daily' ? 'Payments every business day' : 'Payments every ' + DAYS[a.payDay]} · {a.evergreen ? 'Evergreen line' : a.expires ? 'Line expires ' + fdate(a.expires) : 'No expiration set'}</div>
     </div><span className="sp" />
       <Link className="btn" href={`/admin/accounts/${a.id}/edit`}>Edit account &amp; terms</Link>
+      {['owner', 'accounting'].includes(profile.role) && <a className="btn" href="#bank">Bank account &amp; voided check</a>}
       {profile.role === 'owner' && <Link className="btn" href={`/admin/view?id=${a.id}`}>View as customer</Link>}
       <form action={setStatus} className="row" style={{ gap: 6 }}><Hidden />
         <span className={'tag ' + (a.status === 'active' ? 'ok' : 'warn')}>{a.status}</span>
