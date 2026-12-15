@@ -13,6 +13,7 @@ async function acctOnly() {
   return w;
 }
 const go = (tab, msg) => redirect(`/admin/accounting?${new URLSearchParams({ tab, ...msg })}`);
+const errMsg = (e) => (String(e?.digest || e?.message || '').startsWith('NEXT_REDIRECT') ? 'You were signed out (or two-factor is needed). Sign in again and retry.' : e.message);
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
 const nowNY = () => new Date().toLocaleString('en-US', { timeZone: 'America/New_York', hour12: false, hour: '2-digit', minute: '2-digit' }).replace(/\D/g, '').slice(-4);
 
@@ -21,7 +22,9 @@ export async function saveAchSettings(fd) {
   const g = (k) => String(fd.get(k) || '').trim();
   const row = { odfi_name: g('odfi_name'), odfi_routing: g('odfi_routing').replace(/\D/g, '') || null, imm_origin: g('imm_origin').replace(/\s/g, ''),
     origin_name: g('origin_name'), company_id: g('company_id').replace(/\s/g, ''), sec: g('sec') || 'CCD',
-    debit_desc: g('debit_desc') || 'LOC PMT', credit_desc: g('credit_desc') || 'LOC DRAW', cutoff: g('cutoff') || '14:30', updated_at: new Date().toISOString() };
+    debit_desc: g('debit_desc') || 'LOC PMT', credit_desc: g('credit_desc') || 'LOC DRAW', cutoff: g('cutoff') || '14:30', updated_at: new Date().toISOString(),
+    file_ref: g('file_ref').slice(0, 8), addenda: fd.get('addenda') !== 'no' };
+  const nt = Number(g('next_trace')); if (nt >= 1 && nt <= 9999999) row.next_trace = Math.floor(nt);
   if (row.odfi_routing && !abaOk(row.odfi_routing)) go('settings', { err: 'That bank routing number fails the check-digit test. Check it against the ACH agreement.' });
   const { error } = await sb.from('ach_settings').update(row).eq('id', 1);
   if (error) go('settings', { err: error.message });
@@ -105,6 +108,7 @@ export async function createAchBatch(_prev, fd) {
     const f = buildNacha(items, eff, s, todayNY(), nowNY());
     if (f.bad) return { error: 'File failed its format check; nothing was saved.' };
     const deb = items.filter((i) => !i.credit), cr = items.filter((i) => i.credit);
+    await sb.from('ach_settings').update({ next_trace: f.nextSeq }).eq('id', 1);
     const { data: b, error } = await sb.from('ach_batches').insert({ effective: eff, debit_count: deb.length, debit_total: f.totD, credit_count: cr.length, credit_total: f.totC }).select('id').single();
     if (error) return { error: error.message };
     for (const i of deb) await sb.from('payments').update({ batch_id: b.id, trace: i.trace, pay_date: eff }).eq('id', i.paymentId);
@@ -112,7 +116,7 @@ export async function createAchBatch(_prev, fd) {
     revalidatePath('/admin/accounting');
     return { ok: `Batch created: ${deb.length} debit${deb.length === 1 ? '' : 's'} ($${f.totD.toFixed(2)}), ${cr.length} credit${cr.length === 1 ? '' : 's'} ($${f.totC.toFixed(2)}).`,
       file: f.text, name: `ACH-${eff}-${b.id.slice(0, 6)}.txt` };
-  } catch (e) { return { error: e.message }; }
+  } catch (e) { return { error: errMsg(e) }; }
 }
 
 // Re-create a batch's file (same items, same order, same traces).
@@ -126,9 +130,10 @@ export async function downloadBatch(batchId) {
     if (missing.length) return { error: 'A bank account in this batch is missing or invalid now' };
     const tr = Object.fromEntries([...ps.map((p) => [p.id, p.trace]), ...ds.map((d) => [d.id, String(d.disbursed_ref || '').replace('ACH ', '')])]);
     items.sort((x, y) => (x.credit - y.credit) || String(tr[x.paymentId || x.drawId]).localeCompare(String(tr[y.paymentId || y.drawId])));
-    const f = buildNacha(items, b.effective, s, b.created_at.slice(0, 10), nowNY());
+    const first = Math.min(...Object.values(tr).map((t) => Number(String(t).slice(-7))).filter(Number.isFinite));
+    const f = buildNacha(items, b.effective, { ...s, next_trace: first }, b.created_at.slice(0, 10), nowNY());
     return { file: f.text, name: `ACH-${b.effective}-${b.id.slice(0, 6)}.txt` };
-  } catch (e) { return { error: e.message }; }
+  } catch (e) { return { error: errMsg(e) }; }
 }
 
 export async function markBatchSent(fd) {
@@ -177,5 +182,32 @@ export async function postBankRows(_prev, fd) {
     }
     revalidatePath('/admin'); revalidatePath('/admin/accounting');
     return { ok: `${go2.length} row${go2.length === 1 ? '' : 's'} posted to deal ledgers; ${rows.length - go2.length} not posted.` };
-  } catch (e) { return { error: e.message }; }
+  } catch (e) { return { error: errMsg(e) }; }
+}
+
+// Spreadsheet-built files: remember the totals (never account numbers) and move the trace counter on.
+export async function recordSheetFile(info) {
+  try {
+    const { sb } = await acctOnly();
+    const row = { source: String(info.source || '').slice(0, 200), effective: info.effective, entries: Number(info.entries) || 0, debit_total: Number(info.debit) || 0,
+      credit_total: Number(info.credit) || 0, first_trace: Number(info.firstTrace) || null, last_trace: Number(info.lastTrace) || null,
+      batches: (info.batches || []).map((b) => ({ desc: String(b.desc).slice(0, 10), companyName: String(b.companyName).slice(0, 16), count: Number(b.count), total: Number(b.total) })) };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(row.effective)) return { error: 'Bad effective date' };
+    const { error } = await sb.from('ach_files').insert(row); if (error) return { error: error.message };
+    if (row.last_trace) await sb.from('ach_settings').update({ next_trace: row.last_trace + 1 }).eq('id', 1);
+    revalidatePath('/admin/accounting');
+    return { ok: true };
+  } catch (e) { return { error: errMsg(e) }; }
+}
+
+export async function saveOriginator(fd) {
+  const { sb } = await acctOnly();
+  const code = String(fd.get('code') || '').trim(); const del = fd.get('delete') === '1';
+  if (!/^[A-Za-z0-9 ]{1,10}$/.test(code)) go('settings', { err: 'Batch description must be 1–10 letters or digits' });
+  if (del) { const { error } = await sb.from('ach_originators').delete().eq('code', code); if (error) go('settings', { err: error.message }); go('settings', { ok: `Removed ${code}` }); }
+  const row = { code, company_name: String(fd.get('company_name') || '').trim().slice(0, 16), company_id: String(fd.get('company_id') || '').replace(/\s/g, '').slice(0, 10),
+    sec: ['CCD', 'PPD', 'WEB'].includes(fd.get('sec')) ? fd.get('sec') : 'CCD', updated_at: new Date().toISOString() };
+  if (!row.company_name || !row.company_id) go('settings', { err: 'Company name and company ID are required' });
+  const { error } = await sb.from('ach_originators').upsert(row); if (error) go('settings', { err: error.message });
+  go('settings', { ok: `Saved ${code}` });
 }

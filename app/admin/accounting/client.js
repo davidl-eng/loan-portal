@@ -1,7 +1,8 @@
 'use client';
 import { useActionState, useEffect, useMemo, useState } from 'react';
 import { matchBankRows, BK_COLS, RCODES } from '@/lib/ach.mjs';
-import { createAchBatch, downloadBatch, postBankRows, revealBankNumber } from './actions';
+import { createAchBatch, downloadBatch, postBankRows, revealBankNumber, recordSheetFile } from './actions';
+import { buildFile, readFile, parseDebitSheet, sheetBatches } from '@/lib/nacha.mjs';
 
 const money = (x) => (x < 0 ? '−' : '') + '$' + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function save(blob, name) { const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); }
@@ -114,3 +115,119 @@ export function BankImport({ accounts }) {
   </>);
 }
 export { RCODES };
+
+// ---------- Daily debit spreadsheet -> ACH file (all in the browser; the sheet is never uploaded) ----------
+
+const nyDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+const nyTime = () => new Date().toLocaleTimeString('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' }).replace(':', '');
+const mask = (s) => (s && s.length > 4 ? '••' + s.slice(-4) : s);
+
+export function SheetToAch({ settings, originators }) {
+  const [file, setFile] = useState(null); const [sheets, setSheets] = useState([]); const [sheet, setSheet] = useState('');
+  const [aoa, setAoa] = useState(null); const [busy, setBusy] = useState(''); const [err, setErr] = useState('');
+  const [eff, setEff] = useState(nyDate()); const [seq, setSeq] = useState(settings.next_trace || 1); const [done, setDone] = useState(null);
+  const [check, setCheck] = useState(null); const [showRows, setShowRows] = useState('warn');
+  const orig = useMemo(() => Object.fromEntries(originators.filter((o) => o.active).map((o) => [o.code, { companyName: o.company_name, companyId: o.company_id, sec: o.sec }])), [originators]);
+  const load = async (f, name) => {
+    setErr(''); setBusy('Reading ' + (name || 'sheet') + '…'); setDone(null);
+    try { const { readSheet } = await import('read-excel-file/universal-single-thread'); setAoa(await readSheet(f, name)); }
+    catch (e) { setErr('Could not read that sheet: ' + e.message); setAoa(null); }
+    setBusy('');
+  };
+  const onFile = async (f) => {
+    if (!f) return; setFile(f); setAoa(null); setDone(null); setErr('');
+    if (/\.(csv|txt)$/i.test(f.name)) { setSheets([]); setAoa(parseText(await f.text())); return; }
+    if (!/\.xlsx$/i.test(f.name)) { setErr('Use the .xlsx workbook or a .csv of the daily debit sheet.'); return; }
+    setBusy('Opening workbook…');
+    try { const { readSheet } = await import('read-excel-file/universal-single-thread');
+      let names = []; try { await readSheet(f, '\u0000none'); } catch (e) { names = e.sheets || []; }
+      setSheets(names); const pick = names.find((n) => /debits?\s*$/i.test(n) && /\d/.test(n)) || names[0]; setSheet(pick); await load(f, pick);
+    } catch (e) { setErr('Could not open the workbook: ' + e.message); setBusy(''); }
+  };
+  const P = useMemo(() => (aoa ? parseDebitSheet(aoa) : null), [aoa]);
+  const B = useMemo(() => (P?.rows ? sheetBatches(P.rows, orig) : null), [P, orig]);
+  const F = useMemo(() => {
+    if (!B?.batches.length || !settings.odfi_routing) return null;
+    const batches = B.batches.map((b) => ({ ...b, entries: b.entries.map((e) => ({ ...e })) }));
+    return buildFile({ odfiRouting: settings.odfi_routing, odfiName: settings.odfi_name, immOrigin: settings.imm_origin || settings.company_id, originName: settings.origin_name,
+      refCode: settings.file_ref ?? '', fileDate: nyDate(), hhmm: nyTime(), effective: eff, addenda: settings.addenda !== false, startSeq: Number(seq) || 1 }, batches);
+  }, [B, settings, eff, seq]);
+  const rows = P?.rows || []; const active = rows.filter((r) => r.active); const frozen = rows.filter((r) => !r.active);
+  const warn = active.filter((r) => r.warn.length); const skipped = active.filter((r) => r.warn.some((w) => /check digit|Account number|Amount/.test(w)));
+  const shown = showRows === 'warn' ? warn : showRows === 'frozen' ? frozen : rows;
+  const download = async () => {
+    saveText(F.text, `ACH ${eff} ${file?.name?.replace(/\.[^.]+$/, '') || 'debits'}.txt`);
+    const r = await recordSheetFile({ source: (file?.name || '') + (sheet ? ' / ' + sheet : ''), effective: eff, entries: F.totals.count, debit: F.totals.debit, credit: F.totals.credit,
+      firstTrace: Number(seq), lastTrace: F.nextSeq - 1, batches: F.totals.batches });
+    setDone(r.error ? { error: 'File downloaded, but the totals were not saved: ' + r.error } : { ok: true }); if (!r.error) setSeq(F.nextSeq);
+  };
+  const onCheck = async (f) => { if (!f) return; const R = readFile(await f.text()); setCheck({ name: f.name, R }); };
+  return (<>
+    <div className="card">
+      <h2>Daily ACH file from your debit spreadsheet</h2>
+      <p className="sub small" style={{ maxWidth: 900 }}>Choose the master ACH workbook (or a CSV of the day's debit tab). Active rows are grouped into one batch per <b>Batch Descrip</b> (OrngPmt, EpicPmt …), the same way your bank file is built.
+        Check the totals, then download the file for the bank. <b>The spreadsheet is read in this browser only: it is not uploaded or saved.</b> Only the totals are kept, for the history below.</p>
+      <div className="row" style={{ gap: 8 }}>
+        <label className="btn p" style={{ margin: 0 }}>Choose workbook or CSV<input type="file" accept=".xlsx,.csv,.txt" style={{ display: 'none' }} onChange={(e) => { onFile(e.target.files[0]); e.target.value = ''; }} /></label>
+        {sheets.length > 1 && <select value={sheet} onChange={(e) => { setSheet(e.target.value); load(file, e.target.value); }} style={{ width: 'auto' }}>{sheets.map((n) => <option key={n}>{n}</option>)}</select>}
+        {file && <span className="sub small">{file.name}</span>}{busy && <span className="sub small">{busy}</span>}
+      </div>
+      {err && <div className="msg err" style={{ marginTop: 10 }}>{err}</div>}
+      {P?.error && <div className="msg err" style={{ marginTop: 10 }}>{P.error}</div>}
+    </div>
+    {P?.rows && <>
+      <div className="grid g6" style={{ marginTop: 14 }}>
+        <div className="card kpi"><div className="l">Debits in file</div><div className="v">{F ? F.totals.count : 0}</div><div className="s">{active.length} active rows · {frozen.length} frozen skipped</div></div>
+        <div className="card kpi"><div className="l">File total</div><div className="v">{money(F ? F.totals.debit : 0)}</div><div className="s">debits</div></div>
+        <div className="card kpi"><div className="l">Batches</div><div className="v">{F ? F.totals.batches.length : 0}</div><div className="s">one per funder</div></div>
+        <div className="card kpi"><div className="l">Entry hash</div><div className="v mono" style={{ fontSize: 18 }}>{F ? String(F.totals.hash).padStart(10, '0') : '—'}</div><div className="s">{F ? F.totals.entryAddenda + ' entry + addenda records' : ''}</div></div>
+        <div className="card kpi"><div className="l">Rows to review</div><div className="v">{warn.length}</div><div className="s">{skipped.length} left out (bad routing, account or amount)</div></div>
+      </div>
+      {B?.unknown.length > 0 && <div className="msg err" style={{ marginTop: 14 }}>No company set up for batch description{B.unknown.length > 1 ? 's' : ''} <b>{B.unknown.join(', ')}</b>, so those rows are not in the file. Add {B.unknown.length > 1 ? 'them' : 'it'} under ACH settings → Funder batches.</div>}
+      <div className="card" style={{ marginTop: 14, overflowX: 'auto' }}>
+        <div className="row"><h3 style={{ margin: 0 }}>Totals by batch: confirm before uploading</h3><div className="sp" />
+          <div><label>Effective date</label><input type="date" value={eff} onChange={(e) => setEff(e.target.value)} style={{ width: 'auto' }} /></div>
+          <div><label>First trace number</label><input value={seq} onChange={(e) => setSeq(e.target.value.replace(/\D/g, ''))} style={{ width: 110 }} /></div>
+        </div>
+        <table style={{ marginTop: 10 }}><thead><tr><th>Batch</th><th>Company</th><th>Company ID</th><th className="num">Debits</th><th className="num">Total</th></tr></thead><tbody>
+          {(F?.totals.batches || []).map((b) => <tr key={b.desc}><td className="mono">{b.desc}</td><td>{b.companyName}</td><td className="mono">{b.companyId}</td><td className="num">{b.count}</td><td className="num">{money(b.total)}</td></tr>)}
+          {F && <tr style={{ fontWeight: 600 }}><td>File</td><td colSpan={2} className="small sub">{settings.odfi_name} · traces {seq}–{F.nextSeq - 1}</td><td className="num">{F.totals.count}</td><td className="num">{money(F.totals.debit)}</td></tr>}
+        </tbody></table>
+        <div className="row" style={{ marginTop: 12 }}>
+          <ExcelButton name={`ACH totals ${eff}`} label="Totals to Excel" sheets={[{ sheet: 'Totals', data: [['Batch', 'Company', 'Company ID', 'Debits', 'Total'], ...(F?.totals.batches || []).map((b) => [b.desc, b.companyName, b.companyId, b.count, b.total]), ['File', settings.odfi_name, '', F?.totals.count || 0, F?.totals.debit || 0]] }]} />
+          <div className="sp" />{!settings.odfi_routing && <span className="err">Fill in ACH settings first.</span>}
+          <button type="button" className="btn p" disabled={!F || F.bad} onClick={download}>Download ACH file for the bank</button>
+        </div>
+        {done?.ok && <div className="msg ok" style={{ marginTop: 10 }}>File downloaded and totals saved. Next file starts at trace {seq}. Upload it to the bank, then check the totals the bank shows match the ones above.</div>}
+        {done?.error && <div className="msg err" style={{ marginTop: 10 }}>{done.error}</div>}
+      </div>
+      <div className="card" style={{ marginTop: 14, overflowX: 'auto' }}>
+        <div className="row"><h3 style={{ margin: 0 }}>Rows</h3><div className="sp" />
+          <select value={showRows} onChange={(e) => setShowRows(e.target.value)} style={{ width: 'auto' }}><option value="warn">To review ({warn.length})</option><option value="frozen">Frozen, not debited ({frozen.length})</option><option value="all">All ({rows.length})</option></select></div>
+        <table className="tight" style={{ marginTop: 8 }}><thead><tr><th>Row</th><th>ID + suffix</th><th>Name</th><th>Batch</th><th>Debit type</th><th>Status</th><th>Routing</th><th>Account</th><th className="num">Amount</th><th>Check</th></tr></thead><tbody>
+          {shown.slice(0, 500).map((r) => <tr key={r.n}><td>{r.n}</td><td className="mono">{r.indId}</td><td>{r.name}</td><td className="mono">{r.desc}</td><td className="small">{r.debitType}</td>
+            <td><span className={'tag ' + (r.active ? 'ok' : '')}>{r.status}</span></td><td className="mono">{r.routing}</td><td className="mono">{mask(r.account)}</td><td className="num">{money(r.amount || 0)}</td>
+            <td className="small">{r.warn.map((w) => <div key={w} className="err" style={{ margin: 0 }}>{w}</div>)}{r.note.map((w) => <div key={w} className="sub">{w}</div>)}</td></tr>)}
+          {!shown.length && <tr><td colSpan={10} className="empty">Nothing to review.</td></tr>}
+        </tbody></table>
+      </div>
+    </>}
+    <div className="card" style={{ marginTop: 14 }}>
+      <h3>Check any ACH file before it goes to the bank</h3>
+      <p className="sub small">Reads a NACHA .txt file (from here or from another system) and shows its batches and control totals. Nothing is uploaded.</p>
+      <label className="btn" style={{ margin: 0 }}>Choose ACH file<input type="file" accept=".txt,.ach,.nacha" style={{ display: 'none' }} onChange={(e) => { onCheck(e.target.files[0]); e.target.value = ''; }} /></label>
+      {check && <div style={{ marginTop: 10 }}>
+        {check.R.errors.length > 0 && <div className="msg err">{check.R.errors.slice(0, 5).join('; ')}</div>}
+        <table style={{ marginTop: 8 }}><thead><tr><th>Batch</th><th>Company</th><th>Company ID</th><th className="num">Entries</th><th className="num">Total</th></tr></thead><tbody>
+          {check.R.batches.map((b, i) => <tr key={i}><td className="mono">{b.desc}</td><td>{b.companyName}</td><td className="mono">{b.companyId}</td><td className="num">{b.count}</td><td className="num">{money(b.total)}</td></tr>)}
+          <tr style={{ fontWeight: 600 }}><td>{check.name}</td><td colSpan={2} className="small">File control: {check.R.control ? `${check.R.control.batches} batches · ${check.R.control.entryAddenda} records · hash ${check.R.control.hash} · debits ${money(check.R.control.debit)} · credits ${money(check.R.control.credit)}` : 'missing'}</td>
+            <td className="num">{check.R.entries}</td><td className="num">{money(check.R.debit)}</td></tr>
+        </tbody></table>
+        {check.R.control && <div className={'msg ' + (Math.abs(check.R.control.debit - check.R.debit) < 0.005 ? 'ok' : 'err')} style={{ marginTop: 8 }}>
+          {Math.abs(check.R.control.debit - check.R.debit) < 0.005 ? 'Entries add up to the file control total.' : 'Entries do NOT add up to the file control total.'}
+          {F && <> Compared with the spreadsheet above: {Math.abs(F.totals.debit - check.R.control.debit) < 0.005 && F.totals.count === check.R.entries ? 'same count and total.' : `spreadsheet ${F.totals.count} debits / ${money(F.totals.debit)} vs file ${check.R.entries} / ${money(check.R.control.debit)}.`}</>}
+        </div>}
+      </div>}
+    </div>
+  </>);
+}

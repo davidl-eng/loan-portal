@@ -5,12 +5,12 @@ import { loadAll } from '@/lib/data';
 import { compute } from '@/lib/engine.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import { abaOk, dailyData, journalRows, glLines, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
-import { saveAchSettings, initiateDebits, markBatchSent, voidBatch } from './actions';
-import { ExcelButton, AchBuilder, BatchDownload, BankImport } from './client';
+import { saveAchSettings, saveOriginator, initiateDebits, markBatchSent, voidBatch } from './actions';
+import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch } from './client';
 import { ConfirmButton } from '@/app/inputs';
 
 export const dynamic = 'force-dynamic';
-const TABS = [['daily', 'Daily cash report'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['journal', 'Journal'], ['settings', 'ACH settings']];
+const TABS = [['sheet', 'Daily ACH file'], ['daily', 'Daily cash report'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['journal', 'Journal'], ['settings', 'ACH settings']];
 const Kpi = ({ l, v, s }) => <div className="card kpi"><div className="l">{l}</div><div className="v">{v}</div>{s && <div className="s">{s}</div>}</div>;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -23,7 +23,7 @@ export default async function Accounting({ searchParams }) {
   const q = await searchParams;
   const { sb, profile } = await staffOnly();
   if (!['owner', 'accounting'].includes(profile.role)) redirect('/admin');
-  const tab = TABS.some(([k]) => k === q.tab) ? q.tab : 'daily';
+  const tab = TABS.some(([k]) => k === q.tab) ? q.tab : 'sheet';
   const { data: s } = await sb.from('ach_settings').select('*').eq('id', 1).single();
   const list = await loadAll(sb);
   let body;
@@ -31,7 +31,8 @@ export default async function Accounting({ searchParams }) {
   if (tab === 'bank') body = await Bank({ sb, q, list });
   if (tab === 'ach') body = await Ach({ sb, list, s });
   if (tab === 'journal') body = Journal({ q, list });
-  if (tab === 'settings') body = Settings({ s });
+  if (tab === 'settings') body = await Settings({ sb, s });
+  if (tab === 'sheet') body = await Sheet({ sb, s });
   return (<>
     <h1>Accounting</h1>
     <div className="sub">Post actual payments and returns, build ACH files, and export to Excel. Everything here feeds the same balances customers see.</div>
@@ -199,7 +200,21 @@ export function Journal({ q, list }) {
   </>);
 }
 
-export function Settings({ s }) {
+export async function Sheet({ sb, s }) {
+  const [{ data: originators }, { data: files }] = await Promise.all([sb.from('ach_originators').select('*').order('code'), sb.from('ach_files').select('*').order('created_at', { ascending: false }).limit(30)]);
+  return (<>
+    <SheetToAch settings={s || {}} originators={originators || []} />
+    <div className="card" style={{ marginTop: 14, overflowX: 'auto' }}><h3>Files built here</h3>
+      <table className="tight"><thead><tr><th>Built</th><th>Effective</th><th>Source</th><th>Batches</th><th className="num">Debits</th><th className="num">Total</th><th>Traces</th></tr></thead><tbody>
+        {(files || []).map((f) => <tr key={f.id}><td className="nw">{new Date(f.created_at).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' })}</td><td className="nw">{fdate(f.effective)}</td>
+          <td className="small">{f.source}</td><td className="small">{(f.batches || []).map((b) => `${b.desc} ${b.count} · ${money(b.total)}`).join(' | ')}</td><td className="num">{f.entries}</td><td className="num">{money(Number(f.debit_total))}</td><td className="mono small">{f.first_trace}–{f.last_trace}</td></tr>)}
+        {!files?.length && <tr><td colSpan={7} className="empty">No files built here yet.</td></tr>}
+      </tbody></table></div>
+  </>);
+}
+
+export async function Settings({ sb, s }) {
+  const { data: originators } = await sb.from('ach_originators').select('*').order('code');
   const F = ({ n, l, hint, ...p }) => <div><label>{l}</label><input name={n} defaultValue={s?.[n] || ''} {...p} />{hint && <div className="sub small">{hint}</div>}</div>;
   return (<div className="card" style={{ maxWidth: 820 }}><h2>ACH settings</h2>
     <p className="sub small">From your bank's ACH (Treasury) agreement. Only Owner and Accounting can see or change these. Every change is in the audit log.</p>
@@ -213,7 +228,23 @@ export function Settings({ s }) {
       <F n="debit_desc" l="Debit description" maxLength={10} hint="Shows on the customer's statement, 10 characters" />
       <F n="credit_desc" l="Draw credit description" maxLength={10} />
       <F n="cutoff" l="Bank cut-off time" type="time" />
+      <F n="file_ref" l="File reference code" maxLength={8} hint="Last 8 characters of the file header; your bank's file uses 00000000" />
+      <F n="next_trace" l="Next trace number" inputMode="numeric" hint="Trace numbers keep counting from file to file" />
+      <div><label>Addenda record on each debit</label><select name="addenda" defaultValue={s?.addenda === false ? 'no' : 'yes'}><option value="yes">Yes (as in your bank file)</option><option value="no">No</option></select></div>
       <div style={{ alignSelf: 'flex-end' }}><button className="btn p">Save ACH settings</button></div>
     </form>
+    <h3 style={{ marginTop: 24 }}>Funder batches</h3>
+    <p className="sub small">One batch per batch description in the daily debit sheet. Company name and ID go in that batch's header.</p>
+    <table className="tight"><thead><tr><th>Batch description</th><th>Company name</th><th>Company ID</th><th>SEC</th><th /></tr></thead><tbody>
+      {(originators || []).map((o) => <tr key={o.code}><td colSpan={5}><form action={saveOriginator} className="row" style={{ gap: 6 }}>
+        <input name="code" defaultValue={o.code} readOnly style={{ width: 110 }} className="mono" /><input name="company_name" defaultValue={o.company_name} maxLength={16} style={{ width: 170 }} />
+        <input name="company_id" defaultValue={o.company_id} maxLength={10} style={{ width: 130 }} className="mono" />
+        <select name="sec" defaultValue={o.sec} style={{ width: 'auto' }}><option>CCD</option><option>PPD</option><option>WEB</option></select>
+        <button className="btn s">Save</button><button className="btn s d" name="delete" value="1">Remove</button></form></td></tr>)}
+      <tr><td colSpan={5}><form action={saveOriginator} className="row" style={{ gap: 6 }}>
+        <input name="code" placeholder="e.g. TrlnPmt" maxLength={10} style={{ width: 110 }} /><input name="company_name" placeholder="Company name" maxLength={16} style={{ width: 170 }} />
+        <input name="company_id" placeholder="Company ID" maxLength={10} style={{ width: 130 }} />
+        <select name="sec" defaultValue="CCD" style={{ width: 'auto' }}><option>CCD</option><option>PPD</option><option>WEB</option></select><button className="btn s p">Add</button></form></td></tr>
+    </tbody></table>
   </div>);
 }
