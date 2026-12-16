@@ -48,3 +48,4 @@ details.fold>summary::before{content:'▸';display:inline-block;width:16px;color
 .tabs a{padding:9px 12px;color:var(--mute);border-bottom:2px solid transparent;white-space:nowrap;text-decoration:none}.tabs a.on{color:var(--brand);border-color:var(--brand);font-weight:600}
 
 .unbox .card{border:0;padding:0;background:none;margin-top:0!important}.unbox>.card>h2:first-child,.unbox>form.card>h2:first-child{display:none}
+.unbox>#bank>h2:first-child{display:block}
