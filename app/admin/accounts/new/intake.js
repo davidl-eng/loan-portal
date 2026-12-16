@@ -2,48 +2,109 @@
 import { useState } from 'react';
 import AccountFields from '../../account-fields';
 import { mapApplication, pairsFromLines } from '@/lib/appparse.mjs';
+import { contractTerms, isContract } from '@/lib/contractparse.mjs';
 import { pdfLines } from '@/lib/pdftext';
 import { supabaseBrowser } from '@/lib/supabase/client';
+import { money } from '@/lib/fmt';
 
 const LABELS = { legal_name: 'Legal name', dba: 'DBA', ein: 'Tax ID (EIN)', entity_type: 'Entity type', industry: 'Industry', start_date: 'Business started', address: 'Address', city: 'City', state: 'State', zip: 'ZIP',
   website: 'Website', email: 'Business email', phone: 'Business phone', cell: 'Cell', monthly_revenue: 'Monthly revenue', annual_revenue: 'Annual revenue', requested: 'Amount requested' };
+const pct = (x) => (x * 100).toFixed(2).replace(/\.00$/, '') + '%';
+const BIZ = ['name', 'legalName', 'dba', 'ein', 'email', 'phone', 'cell', 'contact'];
 
-// New account: drop the application PDF to fill the form. Everything is read on this computer; the PDF is stored on the deal.
-export default function IntakeForm({ brands, action }) {
-  const [a, setA] = useState({}), [ver, setVer] = useState(0), [st, setSt] = useState(null), [busy, setBusy] = useState(false), [doc, setDoc] = useState(null);
-  async function take(file) {
-    if (!file) return;
-    if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) return setSt({ err: 'Drop the application as a PDF. Photos and scans can be attached to the deal afterwards, but they can\'t be read yet.' });
-    if (file.size > 25 * 1024 * 1024) return setSt({ err: 'That PDF is over 25 MB.' });
-    setBusy(true); setSt(null);
-    try {
-      const { lines, fields } = await pdfLines(file);
-      const r = mapApplication(pairsFromLines(lines));
-      const f = r.fields, o = r.owners;
-      const next = { name: f.dba || f.legal_name, legalName: f.legal_name, dba: f.dba, ein: f.ein, entityType: f.entity_type, industry: f.industry, startDate: f.start_date, address: f.address, city: f.city, state: f.state, zip: f.zip,
-        website: f.website, monthlyRevenue: f.monthly_revenue ?? (f.annual_revenue ? Math.round(f.annual_revenue / 12) : undefined), requested: f.requested, limit: f.requested,
-        email: f.email || o[0]?.email, phone: f.phone, cell: o[0]?.cell || f.cell, contact: o[0]?.name, owners: o };
-      setA(next); setVer((v) => v + 1);
-      const path = `intake/${crypto.randomUUID()}.pdf`;
-      const up = await supabaseBrowser().storage.from('deal-docs').upload(path, file, { contentType: 'application/pdf' });
-      setDoc(up.error ? null : { path, name: file.name });
-      const n = r.found.length;
-      setSt(n ? { ok: `Filled ${n} field${n === 1 ? '' : 's'} from ${file.name}${fields ? ' (fillable form)' : ''}. Check them against the PDF before creating the account.${up.error ? ' The PDF could not be saved to the deal: ' + up.error.message : ''}`, found: r.found }
-        : { err: `Nothing could be read from ${file.name}. If it's a scan or photo, its text isn't readable yet; type the details in.${up.error ? '' : ' The PDF will still be saved on the deal.'}` });
-    } catch (e) { setSt({ err: 'Could not read that PDF: ' + (e.message || e) }); }
+// What the contract filled, in words, for the green box. Bank numbers are shown masked.
+function termsFound(r) {
+  const t = r.terms, out = [];
+  if (t.mode) out.push(['Documents', t.mode === 'mca' ? 'MCA (purchase agreement)' : 'Loan']);
+  if (t.limit != null) out.push(['Credit line', money(t.limit)]);
+  if (t.payFreq) out.push(['Payments', t.payFreq === 'daily' ? 'Daily' : 'Weekly']);
+  if (t.defTerm) out.push(['Term', `${t.defTerm} payments`]);
+  if (t.factor) out.push(['Factor rate', t.factor.toFixed(4)]);
+  if (t.defRate != null) out.push(['Annual rate', pct(t.defRate)]);
+  if (t.drawFeePct != null) out.push(['Draw fee', pct(t.drawFeePct)]);
+  if (t.origPct != null) out.push(['Origination fee', pct(t.origPct)]);
+  if (t.nsfFee != null) out.push(['Returned payment fee', money(t.nsfFee)]);
+  if (t.epd != null) out.push(['Early payoff discount', pct(t.epd)]);
+  for (const k of ['legalName', 'dba', 'ein', 'phone', 'cell', 'email', 'contact']) if (t[k]) out.push([{ legalName: 'Legal name', dba: 'DBA', ein: 'EIN', phone: 'Business phone', cell: 'Contact phone', email: 'Email', contact: 'Contact' }[k], t[k]]);
+  if (r.draw) out.push(['First draw', `${money(r.draw.amount)} on ${r.draw.date}`]);
+  if (r.bank) out.push(['Bank account', `${r.bank.bank || 'bank'} ••${r.bank.account.slice(-4)}`]);
+  return out;
+}
+
+// New account: drop the application and/or the signed contract (PDF). Everything is read on this computer; the PDFs are stored on the deal.
+export default function IntakeForm({ brands, action, canBank }) {
+  const [a, setA] = useState({}), [ver, setVer] = useState(0), [msgs, setMsgs] = useState([]), [busy, setBusy] = useState(false), [docs, setDocs] = useState([]);
+  const [draw, setDraw] = useState(null), [bank, setBank] = useState(null);
+  async function takeAll(list) {
+    const files = [...(list || [])]; if (!files.length) return;
+    setBusy(true);
+    let cur = a;
+    for (const file of files) {
+      const out = [], r = await take(file, cur, out);
+      cur = r.next; setA(cur); setVer((v) => v + 1); setMsgs((m) => [...m, ...out]); // fill the form first, then save the PDF
+      if (r.kind) {
+        const path = `intake/${crypto.randomUUID()}.pdf`;
+        const up = await supabaseBrowser().storage.from('deal-docs').upload(path, file, { contentType: 'application/pdf' });
+        if (up.error) setMsgs((m) => [...m, { err: `${file.name} could not be saved to the deal: ${up.error.message}` }]);
+        else setDocs((d) => [...d, { path, name: file.name, kind: r.kind }]);
+      }
+    }
     setBusy(false);
   }
+  async function take(file, cur, out) {
+    if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { out.push({ err: `${file.name}: drop it as a PDF. Photos and scans can be attached to the deal afterwards, but they can't be read yet.` }); return { next: cur }; }
+    if (file.size > 25 * 1024 * 1024) { out.push({ err: `${file.name} is over 25 MB.` }); return { next: cur }; }
+    try {
+      const { lines, fields } = await pdfLines(file);
+      const contract = isContract(lines.join('\n'));
+      let next = cur, found = [];
+      if (contract) {
+        const r = contractTerms(lines), t = r.terms;
+        next = { ...cur };
+        for (const [k, v] of Object.entries(t)) if (BIZ.includes(k) ? !cur[k] : true) next[k] = v; // terms win; names fill blanks only
+        if (!next.name && (t.dba || t.legalName)) next.name = t.dba || t.legalName;
+        if (r.draw) setDraw(r.draw);
+        if (r.bank) setBank(r.bank);
+        found = termsFound(r);
+        out.push(found.length ? { ok: `Contract ${file.name}: filled ${found.length} item${found.length === 1 ? '' : 's'}${fields ? ' (fillable form)' : ''}. Check them against the signed copy.`, found: found.map(([k, v]) => `${k}: ${v}`), notes: r.notes }
+          : { err: `${file.name} looks like an agreement, but its terms are blank or couldn't be read. If it's a scan, type the terms in.` });
+      } else {
+        const r = mapApplication(pairsFromLines(lines)), f = r.fields, o = r.owners;
+        const app = { name: f.dba || f.legal_name, legalName: f.legal_name, dba: f.dba, ein: f.ein, entityType: f.entity_type, industry: f.industry, startDate: f.start_date, address: f.address, city: f.city, state: f.state, zip: f.zip,
+          website: f.website, monthlyRevenue: f.monthly_revenue ?? (f.annual_revenue ? Math.round(f.annual_revenue / 12) : undefined), requested: f.requested,
+          email: f.email || o[0]?.email, phone: f.phone, cell: o[0]?.cell || f.cell, contact: o[0]?.name, owners: o.length ? o : undefined };
+        next = { ...cur };
+        for (const [k, v] of Object.entries(app)) if (v != null && v !== '' && (cur[k] == null || cur[k] === '')) next[k] = v; // never overwrite what's there
+        if (next.limit == null && f.requested) next.limit = f.requested;
+        const n = r.found.length;
+        out.push(n ? { ok: `Application ${file.name}: filled ${n} field${n === 1 ? '' : 's'}${fields ? ' (fillable form)' : ''}. Check them against the PDF.`, found: r.found.map((x) => `${LABELS[x.key] || x.key.replace(/^owner(\d)_/, 'Owner $1 ').replace(/_/g, ' ')}: ${x.value}`) }
+          : { err: `Nothing could be read from ${file.name}. If it's a scan or photo, its text isn't readable yet; type the details in. It will still be saved on the deal.` });
+      }
+      return { next, kind: contract ? 'agreement' : 'application' };
+    } catch (e) { out.push({ err: `Could not read ${file.name}: ${e.message || e}` }); return { next: cur }; }
+  }
   return (<>
-    <div className="card" style={{ marginTop: 16, maxWidth: 760, borderStyle: 'dashed', textAlign: 'center' }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); take(e.dataTransfer.files[0]); }}>
-      <b>Drop the application here</b> <span className="sub">(PDF)</span>, or <label className="btn s" style={{ margin: '0 4px' }}>choose file<input type="file" accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={(e) => { take(e.target.files[0]); e.target.value = ''; }} /></label>
-      <div className="sub small" style={{ marginTop: 4 }}>{busy ? 'Reading…' : 'The form below fills in from it. SSNs and dates of birth are never copied. The PDF is saved on the deal as its application.'}</div>
-      {st?.err && <div className="msg err" style={{ marginTop: 8, textAlign: 'left' }}>{st.err}</div>}
-      {st?.ok && <div className="msg ok" style={{ marginTop: 8, textAlign: 'left' }}>{st.ok}
-        <div className="small" style={{ marginTop: 4 }}>{st.found.map((x) => `${LABELS[x.key] || x.key.replace(/^owner(\d)_/, 'Owner $1 ').replace(/_/g, ' ')}: ${x.value}`).join(' · ')}</div></div>}
+    <div className="card" style={{ marginTop: 16, maxWidth: 760, borderStyle: 'dashed', textAlign: 'center' }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); takeAll(e.dataTransfer.files); }}>
+      <b>Drop the application and the signed contract here</b> <span className="sub">(PDFs, together or one at a time)</span>, or <label className="btn s" style={{ margin: '0 4px' }}>choose files<input type="file" multiple accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={(e) => { takeAll(e.target.files); e.target.value = ''; }} /></label>
+      <div className="sub small" style={{ marginTop: 4 }}>{busy ? 'Reading…' : 'The application fills the business and owners; the contract fills the line, payments, rate, term and fees. SSNs and dates of birth are never copied. Both PDFs are saved on the deal.'}</div>
+      {msgs.map((m, i) => m.err ? <div key={i} className="msg err" style={{ marginTop: 8, textAlign: 'left' }}>{m.err}</div>
+        : <div key={i} className="msg ok" style={{ marginTop: 8, textAlign: 'left' }}>{m.ok}<div className="small" style={{ marginTop: 4 }}>{m.found.join(' · ')}</div>
+          {m.notes?.map((x, j) => <div key={j} className="small" style={{ marginTop: 4 }}>⚠ {x}</div>)}</div>)}
     </div>
     <form action={action} className="card" style={{ marginTop: 16, maxWidth: 760 }}>
-      {doc && <><input type="hidden" name="application_path" value={doc.path} /><input type="hidden" name="application_name" value={doc.name} /></>}
+      {docs.map((d) => <span key={d.path}><input type="hidden" name="doc_path" value={d.path} /><input type="hidden" name="doc_name" value={d.name} /><input type="hidden" name="doc_kind" value={d.kind} /></span>)}
       <AccountFields key={ver} a={a} brands={brands} />
+      {(draw || bank) && <><h3 style={{ marginTop: 18 }}>Also from the contract</h3>
+        {draw && <label className="small" style={{ display: 'block', fontWeight: 400 }}><input type="checkbox" name="first_draw" defaultChecked style={{ width: 'auto', marginRight: 6 }} />
+          Record the first draw: {money(draw.amount)} funded {draw.date}{draw.term ? `, ${draw.term} payments` : ''}{draw.payAmt ? ` of ${money(draw.payAmt)}` : ''}. It uses the rate, term and fee above.
+          <input type="hidden" name="draw_amount" value={draw.amount} /><input type="hidden" name="draw_date" value={draw.date} /></label>}
+        {draw?.payAmt && <div className="sub small" style={{ marginLeft: 22 }}>Check the first payment on the deal page matches the contract's {money(draw.payAmt)}{draw.firstPay ? ` on ${draw.firstPay}` : ''}.</div>}
+        {bank && (canBank ? <label className="small" style={{ display: 'block', fontWeight: 400, marginTop: 6 }}><input type="checkbox" name="save_bank" defaultChecked style={{ width: 'auto', marginRight: 6 }} />
+          Save the ACH bank account: {bank.bank || 'bank'}, {bank.type}, routing {bank.routing}, account ••{bank.account.slice(-4)}
+          <input type="hidden" name="bank_holder" value={bank.holder || ''} /><input type="hidden" name="bank_name" value={bank.bank || ''} /><input type="hidden" name="bank_routing" value={bank.routing} />
+          <input type="hidden" name="bank_account" value={bank.account} /><input type="hidden" name="bank_type" value={bank.type} /></label>
+          : <div className="sub small" style={{ marginTop: 6 }}>The contract has an ACH bank account (••{bank.account.slice(-4)}). Only owner or accounting can save bank accounts; ask them to add it on the deal.</div>)}
+      </>}
       <button className="btn p" style={{ marginTop: 16 }}>Create account</button>
     </form>
   </>);

@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { staffOnly } from './guard';
 import { loadOne } from '@/lib/data';
 import { todayNY } from '@/lib/fmt';
+import { abaOk } from '@/lib/ach.mjs';
 
 // Every write runs as the signed-in staff member, so the database's access rules and audit log apply.
 const n = (v) => { const x = Number(String(v ?? '').replace(/[$,%\s]/g, '')); return Number.isFinite(x) ? x : NaN; };
@@ -42,10 +43,30 @@ export async function createAccount(fd) {
   if (badAccount(row)) redirect('/admin/accounts/new?err=Check+the+name,+line,+rate,+term+and+fee');
   const { data, error } = await sb.from('accounts').insert(row).select('id').single();
   if (error) redirect('/admin/accounts/new?err=' + encodeURIComponent(error.message));
-  // The application dropped on the form was already uploaded from the browser: attach it to the new deal.
-  const ap = String(fd.get('application_path') || '');
-  if (/^intake\/[\w.-]+$/.test(ap)) { const w = await staffOnly();
-    await sb.from('account_docs').insert({ account_id: data.id, kind: 'application', file_path: ap, file_name: String(fd.get('application_name') || 'Application.pdf').slice(0, 120), uploaded_by: w.user.email }); }
+  // PDFs dropped on the form (application, signed contract) were already uploaded from the browser: attach them to the new deal.
+  const w = await staffOnly(), notes = [];
+  const paths = fd.getAll('doc_path').map(String), names = fd.getAll('doc_name').map(String), kinds = fd.getAll('doc_kind').map(String);
+  const docs = paths.map((p, i) => ({ account_id: data.id, kind: kinds[i] === 'agreement' ? 'agreement' : 'application', file_path: p, file_name: (names[i] || 'Document.pdf').slice(0, 120), uploaded_by: w.user.email }))
+    .filter((d) => /^intake\/[\w.-]+$/.test(d.file_path));
+  if (docs.length) await sb.from('account_docs').insert(docs);
+  // First draw from the loan confirmation, on the account's own terms.
+  if (fd.get('first_draw')) {
+    const amount = n(fd.get('draw_amount')), date = String(fd.get('draw_date') || '');
+    if (amount > 0 && amount <= row.credit_limit + 0.004 && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      const r = await sb.from('draws').insert({ account_id: data.id, draw_date: date, amount, rate: row.def_rate, term: row.def_term, fee_pct: row.draw_fee_pct, note: 'From the signed loan confirmation' });
+      if (r.error) notes.push('First draw not recorded: ' + r.error.message);
+    } else notes.push('First draw not recorded: its amount or date did not fit the credit line.');
+  }
+  // ACH bank account from the contract: owner or accounting only, same checks as the bank account form.
+  if (fd.get('save_bank') && ['owner', 'accounting'].includes(w.profile?.role)) {
+    const routing = String(fd.get('bank_routing') || '').replace(/\D/g, ''), num = String(fd.get('bank_account') || '').trim();
+    if (abaOk(routing) && /^[0-9A-Za-z-]{2,17}$/.test(num)) {
+      const r = await sb.from('bank_accounts').insert({ account_id: data.id, holder: String(fd.get('bank_holder') || '').trim() || null, bank_name: String(fd.get('bank_name') || '').trim() || null,
+        routing, account_number: num, acct_type: fd.get('bank_type') === 'savings' ? 'savings' : 'checking' });
+      if (r.error) notes.push('Bank account not saved: ' + r.error.message);
+    } else notes.push('Bank account not saved: the routing or account number did not pass the checks.');
+  }
+  if (notes.length) back(data.id, { err: notes.join(' ') });
   redirect(`/admin/accounts/${data.id}`);
 }
 
