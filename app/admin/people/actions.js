@@ -68,3 +68,23 @@ export async function resendLink(fd) {
   if (rec.error) back({ err: rec.error.message });
   back({ ok: `Login link sent to ${p.email}. The link is good for 24 hours.` });
 }
+
+// Makes a login link without emailing it, so you can text it or send it from your own email when a
+// merchant's spam filter holds our emails. Same 24-hour, one-time link as the emailed one.
+export async function inviteLink(profileId) {
+  try {
+    const { sb } = await ownerOnly();
+    const { data: p } = await sb.from('profiles').select('email').eq('id', profileId).single();
+    if (!p?.email) return { error: 'Login not found' };
+    const admin = supabaseAdmin();
+    if (!admin) return { error: 'The SUPABASE_SECRET_KEY setting is missing in Vercel.' };
+    const h = await headers();
+    const origin = `${h.get('x-forwarded-proto') || 'https'}://${h.get('host')}`;
+    let type = 'invite', r = await admin.auth.admin.generateLink({ type: 'invite', email: p.email, options: { redirectTo: origin + '/welcome' } });
+    if (r.error) { type = 'recovery'; r = await admin.auth.admin.generateLink({ type: 'recovery', email: p.email, options: { redirectTo: origin + '/welcome' } }); }
+    if (r.error) return { error: r.error.message };
+    const th = r.data?.properties?.hashed_token;
+    if (!th) return { error: 'No link came back. Try again.' };
+    return { link: `${origin}/welcome?token_hash=${encodeURIComponent(th)}&type=${type}`, email: p.email };
+  } catch (e) { return { error: String(e?.message || e).includes('NEXT_REDIRECT') ? 'Only owners can make login links.' : String(e?.message || e) }; }
+}

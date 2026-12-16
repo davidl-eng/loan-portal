@@ -23,12 +23,21 @@ export async function saveAchSettings(fd) {
   const row = { odfi_name: g('odfi_name'), odfi_routing: g('odfi_routing').replace(/\D/g, '') || null, imm_origin: g('imm_origin').replace(/\s/g, ''),
     origin_name: g('origin_name'), company_id: g('company_id').replace(/\s/g, ''), sec: g('sec') || 'CCD',
     debit_desc: g('debit_desc') || 'LOC PMT', credit_desc: g('credit_desc') || 'LOC DRAW', cutoff: g('cutoff') || '14:30', updated_at: new Date().toISOString(),
-    file_ref: g('file_ref').slice(0, 8), addenda: fd.get('addenda') !== 'no' };
+    file_ref: g('file_ref').slice(0, 8), addenda: fd.get('addenda') !== 'no', auto_clear: fd.get('auto_clear') !== 'no' };
+  const rd = Number(g('return_days')); if (rd >= 1 && rd <= 10) row.return_days = Math.floor(rd);
   const nt = Number(g('next_trace')); if (nt >= 1 && nt <= 9999999) row.next_trace = Math.floor(nt);
   if (row.odfi_routing && !abaOk(row.odfi_routing)) go('settings', { err: 'That bank routing number fails the check-digit test. Check it against the ACH agreement.' });
   const { error } = await sb.from('ach_settings').update(row).eq('id', 1);
   if (error) go('settings', { err: error.message });
   go('settings', { ok: 'ACH settings saved' });
+}
+
+// Marks sent debits cleared once the return window has passed with no return (the same job runs on a schedule).
+export async function clearNow() {
+  const { sb } = await acctOnly();
+  const { data, error } = await sb.rpc('run_auto_clear');
+  if (error) go('bank', { err: error.message });
+  revalidatePath('/admin'); go('bank', { ok: data ? `Marked ${data} debit${data === 1 ? '' : 's'} cleared (no return within the return window).` : 'Nothing to clear: no sent debits are past the return window.' });
 }
 
 // Bank account on a deal (routing, account number, voided check). Account number is write-only here.

@@ -8,7 +8,7 @@ import { compute } from '@/lib/engine.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import { abaOk, dailyData, journalRows, glLines, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
 import { syndicationRows, partnerGl } from '@/lib/syndication.mjs';
-import { saveAchSettings, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch } from './actions';
+import { saveAchSettings, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch, clearNow } from './actions';
 import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch } from './client';
 import { ConfirmButton } from '@/app/inputs';
 
@@ -124,7 +124,11 @@ export async function Bank({ sb, q, list }) {
   const accounts = list.map(({ a }) => ({ id: a.id, dealId: a.dealId, name: a.name, nsfFee: a.nsfFee, payments: a.payments }));
   const nm = Object.fromEntries(list.map(({ a }) => [a.id, a.name]));
   const H = hist || [];
+  const pend = list.flatMap(({ a }) => a.payments.filter((p) => p.status === 'pending' && p.method === 'ACH').map((p) => ({ ...p, dealId: a.dealId })));
   return (<>
+    <div className="card row" style={{ marginBottom: 14, alignItems: 'center' }}><div><b>{pend.length} ACH debit{pend.length === 1 ? '' : 's'} pending</b>
+      <div className="sub small">Debits in a sent file clear by themselves once the return window passes with no return (Accounting → ACH settings). Returns posted here or from the morning reports reverse them, even after they've cleared.</div></div>
+      <div className="sp" /><form action={clearNow}><button className="btn">Clear now</button></form></div>
     <BankImport accounts={accounts} />
     <div className="card" style={{ marginTop: 14, overflowX: 'auto' }}>
       <form className="row"><input type="hidden" name="tab" value="bank" /><h3 style={{ margin: 0 }}>Bank activity history</h3><div className="sp" />
@@ -264,6 +268,8 @@ export async function Settings({ sb, s }) {
       <F n="cutoff" l="Bank cut-off time" type="time" />
       <F n="file_ref" l="File reference code" maxLength={8} hint="Last 8 characters of the file header; your bank's file uses 00000000" />
       <F n="next_trace" l="Next trace number" inputMode="numeric" hint="Trace numbers keep counting from file to file" />
+      <div><label>Clear debits automatically</label><select name="auto_clear" defaultValue={s?.auto_clear === false ? 'no' : 'yes'}><option value="yes">Yes, when no return arrives</option><option value="no">No, only from bank activity</option></select></div>
+      <div><label>Return window (business days)</label><input name="return_days" type="number" min="1" max="10" defaultValue={s?.return_days ?? 2} /><div className="sub small">Checked weekdays at 7:30 AM and 1:30 PM. A later return still reverses it.</div></div>
       <div><label>Addenda record on each debit</label><select name="addenda" defaultValue={s?.addenda === false ? 'no' : 'yes'}><option value="yes">Yes (as in your bank file)</option><option value="no">No</option></select></div>
       <div style={{ alignSelf: 'flex-end' }}><button className="btn p">Save ACH settings</button></div>
     </form>

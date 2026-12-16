@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { staffOnly } from '../guard';
 import { invite, setAccess, resendLink } from './actions';
+import { CopyInviteLink } from './copy-link';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { ROLE_LABELS, TEMP_EMAIL_SENDER } from '@/lib/config';
 import { fdate } from '@/lib/fmt';
@@ -50,7 +51,8 @@ export default async function People({ searchParams }) {
           <td>{fdate(p.created_at?.slice(0, 10))}</td>
           <td>{seen[p.id] ? fdate(seen[p.id].slice(0, 10)) : <span className="tag warn">Not yet</span>}
             {p.id !== me.id && <form action={resendLink} style={{ marginTop: 4 }}><input type="hidden" name="profile_id" value={p.id} />
-              <button className="btn s">{seen[p.id] ? 'Send password reset' : 'Resend invitation'}</button></form>}</td>
+              <button className="btn s">{seen[p.id] ? 'Send password reset' : 'Resend invitation'}</button></form>}
+            {p.id !== me.id && <CopyInviteLink profileId={p.id} />}</td>
           <td>{p.id === me.id ? <span className="sub small">You</span> : <div className="row" style={{ gap: 6 }}>
             <form action={setAccess} className="row" style={{ gap: 6 }}><input type="hidden" name="profile_id" value={p.id} />
               <RoleAccount accounts={accounts || []} syndicators={syndicators || []} brokers={brokers || []} role={p.role} accountId={p.account_id} syndicatorId={p.syndicator_id} brokerId={p.broker_id} compact /><button className="btn s">Save</button></form>
