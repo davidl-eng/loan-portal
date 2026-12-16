@@ -79,6 +79,20 @@ export default function ReturnPlanner({ draws, asOf, daily, broker, targets, can
       <Row l="Cash-on-cash multiple" b={base.multiple} n={now.multiple} fmt={mx} />
       <Row l="Annualized return" b={base.annual} n={now.annual} fmt={(x) => pc(x)} hint="Simple: profit ÷ cash out ÷ years from funding to the last payment. An early payoff makes this jump because the money comes back sooner; the multiple shows the dollars" />
     </tbody></table>
+    {scope !== 'line' && open.length > 1 && (() => {
+      const others = open.filter((d) => d.id !== scope), me = sel[0], p = now.parts[0] || {};
+      const othersPmt = others.reduce((t, d) => t + d.pmt, 0), othersOwed = others.reduce((t, d) => t + d.R, 0);
+      const freed = me && me.R > 0 ? (me.prinOut ?? 0) * Math.min(1, (p.retired || 0) / me.R) : 0;
+      const W = daily ? 'Daily' : 'Weekly';
+      return <div style={{ marginTop: 14 }}><b>The rest of the line after this offer</b>
+        <table className="tight" style={{ marginTop: 6 }}><thead><tr><th /><th className="num">Now</th><th className="num">After</th></tr></thead><tbody>
+          <tr><td>{W} payment, whole line</td><td className="num">{money(othersPmt + (me?.pmt || 0))}</td><td className="num"><b>{money(othersPmt + (p.newPmt || 0))}</b></td></tr>
+          <tr><td>Still owed, whole line</td><td className="num">{money(othersOwed + (me?.R || 0))}</td><td className="num"><b>{money(othersOwed + (p.future || 0))}</b></td></tr>
+          <tr><td>Availability freed up <div className="sub small">This draw's principal paid off goes back to the line</div></td><td /><td className="num"><b>{money(freed)}</b></td></tr>
+        </tbody></table>
+        <table className="tight" style={{ marginTop: 8 }}><thead><tr><th>Other draws (unchanged)</th><th className="num">{W} payment</th><th className="num">Payments left</th><th className="num">Still owed</th><th>Last payment</th></tr></thead><tbody>
+          {others.map((d) => <tr key={d.id}><td>{d.label}</td><td className="num">{money(d.pmt)}</td><td className="num">{d.left}</td><td className="num">{money(d.R)}</td><td>{d.endDate || ''}</td></tr>)}</tbody></table></div>;
+    })()}
     <div className={'msg ' + (ok ? 'ok' : 'err')} style={{ marginTop: 10 }}>
       {reprice && !rpReady ? 'Enter the new factor or rate to see this offer.' : <>{ok ? 'This offer meets' : 'This offer misses'} the minimum return ({mx(t.minMultiple)} and {pc(t.minAnnual, 0)} a year).</>}{' '}
       {reprice ? (floorF == null ? 'Even at the current pricing this deal doesn\'t meet it.' : <>The lowest factor that still meets it, paid within {num(rpDays) || 0} days, is <b>{floorF.toFixed(4)}</b>.{' '}
