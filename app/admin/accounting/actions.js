@@ -52,7 +52,7 @@ export async function saveBank(fd) {
   if (num) row.account_number = num;
   const file = fd.get('check');
   if (file && typeof file === 'object' && file.size > 0) {
-    if (file.size > 10 * 1024 * 1024) back({ err: 'Voided check must be under 10 MB' });
+    if (file.size > 4 * 1024 * 1024) back({ err: 'Voided check must be under 4 MB. Upload a screenshot of the photo, or attach it under Business & documents (up to 25 MB).' });
     if (!/^(image\/(png|jpeg|webp|gif)|application\/pdf)$/.test(file.type)) back({ err: 'Voided check must be a photo (JPG, PNG) or a PDF. iPhone HEIC photos: take a screenshot of the photo and upload that.' });
     const path = `${id}/${Date.now()}-${String(file.name || 'check').replace(/[^A-Za-z0-9._-]/g, '_').slice(-60)}`;
     const up = await sb.storage.from('voided-checks').upload(path, file, { contentType: file.type });

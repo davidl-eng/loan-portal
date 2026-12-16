@@ -19,6 +19,26 @@ export default function AccountFields({ a = {}, brands = [] }) {
       <div><label>Credit line</label><Money name="limit" required defaultValue={a.limit} /></div>
       <Evergreen evergreen={a.evergreen} expires={a.expires} />
     </div>
+    <h3 style={{ marginTop: 18 }}>Business details</h3>
+    <div className="f2">
+      <div><label>Legal name</label><input name="legal_name" defaultValue={a.legalName || ''} /></div><div><label>DBA</label><input name="dba" defaultValue={a.dba || ''} /></div>
+      <div><label>Federal tax ID (EIN)</label><input name="ein" placeholder="12-3456789" defaultValue={a.ein || ''} /></div>
+      <div><label>Entity type</label><input name="entity_type" list="entity-types" defaultValue={a.entityType || ''} /><datalist id="entity-types">{['LLC', 'S Corp', 'C Corp', 'Corporation', 'Partnership', 'Sole proprietor', 'Non-profit'].map((x) => <option key={x} value={x} />)}</datalist></div>
+      <div><label>Industry</label><input name="industry" defaultValue={a.industry || ''} /></div><div><label>Business started</label><input type="date" name="start_date" defaultValue={a.startDate || ''} /></div>
+      <div style={{ gridColumn: '1 / -1' }}><label>Business address</label><input name="address" defaultValue={a.address || ''} /></div>
+      <div><label>City</label><input name="city" defaultValue={a.city || ''} /></div>
+      <div className="f2" style={{ gap: 8 }}><div><label>State</label><input name="state" maxLength={20} defaultValue={a.state || ''} /></div><div><label>ZIP</label><input name="zip" defaultValue={a.zip || ''} /></div></div>
+      <div><label>Website</label><input name="website" defaultValue={a.website || ''} /></div>
+      <div><label>Monthly revenue (stated)</label><Money name="monthly_revenue" defaultValue={a.monthlyRevenue ?? ''} /></div>
+      <div><label>Amount requested</label><Money name="requested" defaultValue={a.requested ?? ''} /></div>
+    </div>
+    <h3 style={{ marginTop: 18 }}>Owners</h3>
+    <div className="sub small">Name, title, ownership and contact only. Don't enter SSNs or dates of birth here.</div>
+    {[1, 2].map((i) => { const o = (a.owners || [])[i - 1] || {}; return <div className="f2" key={i} style={{ marginTop: 6 }}>
+      <div><label>Owner {i} name</label><input name={`o${i}_name`} defaultValue={o.name || ''} /></div>
+      <div className="f2" style={{ gap: 8 }}><div><label>Title</label><input name={`o${i}_title`} defaultValue={o.title || ''} /></div><div><label>Ownership %</label><input name={`o${i}_ownership`} inputMode="decimal" defaultValue={o.ownership ?? ''} /></div></div>
+      <div><label>Email</label><input name={`o${i}_email`} type="email" defaultValue={o.email || ''} /></div><div><label>Cell</label><input name={`o${i}_cell`} type="tel" defaultValue={o.cell || ''} /></div>
+      <div style={{ gridColumn: '1 / -1' }}><label>Home address</label><input name={`o${i}_address`} defaultValue={o.address || ''} /></div></div>; })}
     <h3 style={{ marginTop: 18 }}>Payments and default terms for each draw</h3>
     {!isNew && <div className="sub small">Changing these affects future draws only. Edit a past draw from its row on the account page.</div>}
     <div className="f2">

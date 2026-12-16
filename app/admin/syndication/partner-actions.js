@@ -17,7 +17,7 @@ const DOC_TYPES = /^(image\/(png|jpeg|webp|gif)|application\/pdf)$/;
 
 async function upload(sb, fd, file, kind, who) {
   if (!file || typeof file !== 'object' || !file.size) return null;
-  if (file.size > 15 * 1024 * 1024) back(fd, { err: 'Files must be under 15 MB' });
+  if (file.size > 4 * 1024 * 1024) back(fd, { err: 'Files must be under 4 MB here. For a bigger PDF, print it to PDF again or take a screenshot.' });
   if (!DOC_TYPES.test(file.type)) back(fd, { err: 'Upload a PDF or a photo (JPG, PNG). iPhone HEIC photos: upload a screenshot of the photo.' });
   const path = `${kindOf(fd)}/${fd.get('partner_id')}/${Date.now()}-${String(file.name || 'file').replace(/[^A-Za-z0-9._-]/g, '_').slice(-60)}`;
   const up = await sb.storage.from('partner-docs').upload(path, file, { contentType: file.type });

@@ -11,6 +11,7 @@ import { addDraw, addPayment, addFee, setPaymentStatus, markDisbursed, setStatus
 import { Money, Pct, RateTermFactor, ConfirmButton } from '@/app/inputs';
 import BankCard from './bank';
 import SyndicationCard from './syndication';
+import DealInfoDocs from './docs';
 
 export const dynamic = 'force-dynamic';
 
@@ -114,6 +115,7 @@ export default async function Account({ params, searchParams }) {
           <td><form action={deleteFee}><Hidden /><input type="hidden" name="fee_id" value={f.id} /><ConfirmButton className="btn s d" message="Delete this fee?">Delete</ConfirmButton></form></td></tr>)}</tbody></table></div>}
 
       {['owner', 'accounting'].includes(profile.role) && <BankCard sb={sb} accountId={a.id} />}
+      <DealInfoDocs sb={sb} a={a} canDelete={['owner', 'accounting', 'underwriting'].includes(profile.role)} />
       <SyndicationCard sb={sb} r={r} canEdit={['owner', 'accounting', 'underwriting'].includes(profile.role)} />
 
       <div className="card"><h2>Terms</h2>

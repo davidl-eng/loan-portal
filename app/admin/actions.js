@@ -21,7 +21,18 @@ function accountRow(fd) {
     orig_pct: pctIn(fd.get('orig') || 0), nsf_fee: n(fd.get('nsf') || 35), early_payoff_disc: pctIn(fd.get('epd') || 0),
     evergreen, expires: evergreen ? null : fd.get('expires') || null,
     brand: String(fd.get('brand') || 'trueline'), funder: String(fd.get('funder') || '').trim() || null,
+    ...businessRow(fd),
   };
+}
+// Business details from the application. Owners: name, title, ownership %, email, cell, address (no SSN or birth date).
+function businessRow(fd) {
+  const t = (k) => String(fd.get(k) || '').trim() || null;
+  const owners = [1, 2].map((i) => ({ name: t(`o${i}_name`), title: t(`o${i}_title`), ownership: fd.get(`o${i}_ownership`) ? Number(String(fd.get(`o${i}_ownership`)).replace(/[^\d.]/g, '')) || null : null,
+    email: t(`o${i}_email`), cell: t(`o${i}_cell`), address: t(`o${i}_address`) })).filter((o) => o.name);
+  const ein = (t('ein') || '').replace(/\D/g, '');
+  return { legal_name: t('legal_name'), dba: t('dba'), ein: ein.length === 9 ? ein.slice(0, 2) + '-' + ein.slice(2) : t('ein'), entity_type: t('entity_type'), industry: t('industry'),
+    start_date: isDate(fd.get('start_date')) ? fd.get('start_date') : null, address: t('address'), city: t('city'), state: t('state'), zip: t('zip'), website: t('website'),
+    monthly_revenue: fd.get('monthly_revenue') ? n(fd.get('monthly_revenue')) || null : null, requested: fd.get('requested') ? n(fd.get('requested')) || null : null, owners };
 }
 const badAccount = (r) => !r.name || !(r.credit_limit > 0) || !(r.def_rate >= 0) || !(r.def_term > 0) || !(r.draw_fee_pct >= 0);
 
@@ -31,6 +42,10 @@ export async function createAccount(fd) {
   if (badAccount(row)) redirect('/admin/accounts/new?err=Check+the+name,+line,+rate,+term+and+fee');
   const { data, error } = await sb.from('accounts').insert(row).select('id').single();
   if (error) redirect('/admin/accounts/new?err=' + encodeURIComponent(error.message));
+  // The application dropped on the form was already uploaded from the browser: attach it to the new deal.
+  const ap = String(fd.get('application_path') || '');
+  if (/^intake\/[\w.-]+$/.test(ap)) { const w = await staffOnly();
+    await sb.from('account_docs').insert({ account_id: data.id, kind: 'application', file_path: ap, file_name: String(fd.get('application_name') || 'Application.pdf').slice(0, 120), uploaded_by: w.user.email }); }
   redirect(`/admin/accounts/${data.id}`);
 }
 
@@ -193,4 +208,12 @@ export async function deleteFee(fd) {
   const { error } = await sb.from('fees').delete().eq('id', fd.get('fee_id')).eq('account_id', id);
   if (error) back(id, { err: error.message });
   back(id, { ok: 'Fee deleted' });
+}
+
+export async function deleteDealDoc(fd) {
+  const { sb } = await staffOnly(); const id = fd.get('account_id');
+  const { data: d } = await sb.from('account_docs').select('file_path').eq('id', fd.get('doc_id')).eq('account_id', id).maybeSingle();
+  if (d) { const s = await sb.storage.from('deal-docs').remove([d.file_path]); const r = await sb.from('account_docs').delete().eq('id', fd.get('doc_id'));
+    if (r.error || s.error) back(id, { err: 'Only owner, accounting or underwriting can delete documents' }); }
+  back(id, { ok: 'Document deleted' });
 }
