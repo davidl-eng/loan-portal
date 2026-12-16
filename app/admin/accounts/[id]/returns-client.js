@@ -1,0 +1,71 @@
+'use client';
+import { useMemo, useState } from 'react';
+import { scenario, combine, meets, maxDiscount } from '@/lib/returns.mjs';
+import { money } from '@/lib/fmt';
+
+const num = (s) => Number(String(s).replace(/[^0-9.]/g, '')) || 0;
+const pc = (x, d = 1) => (x * 100).toFixed(d) + '%';
+const mx = (x) => x.toFixed(3) + '×';
+
+export default function ReturnPlanner({ draws, asOf, daily, broker, targets, canSave, save, accountId, mca }) {
+  const open = draws.filter((d) => d.R > 0.004);
+  const [scope, setScope] = useState('line'), [kind, setKind] = useState('payoff'), [discMode, setDiscMode] = useState('pct');
+  const [discTxt, setDiscTxt] = useState('0'), [cashTxt, setCashTxt] = useState(''), [effect, setEffect] = useState('lower');
+  const [t, setT] = useState(targets);
+  const fin = mca ? 'discount (factor) amount' : 'finance charge';
+  const sel = scope === 'line' ? open : open.filter((d) => d.id === scope);
+  const F = sel.reduce((s, d) => s + d.F, 0), R = sel.reduce((s, d) => s + d.R, 0);
+  const disc = Math.min(1, discMode === 'pct' ? num(discTxt) / 100 : F > 0 ? num(discTxt) / F : 0);
+  const freqDays = daily ? 7 / 5 : 7;
+  // run a discount on the selected draws; bulk cash is shared across draws by what each still owes
+  const run = (x, cashMode = kind) => {
+    const cash = cashMode === 'payoff' ? null : cashMode === 'spread' ? 0 : num(cashTxt);
+    const res = sel.map((d) => scenario(d, { disc: x, cash: cash == null ? null : R > 0 ? cash * d.R / R : 0, effect: cashMode === 'spread' ? 'lower' : effect, asOf, freqDays }));
+    return { ...combine(res), parts: res };
+  };
+  const base = useMemo(() => combine(sel.map((d) => scenario(d, { disc: 0, cash: 0, effect: 'lower', asOf, freqDays }))), [scope, sel.length]);
+  const now = run(disc), best = maxDiscount((x) => run(x), t);
+  const ok = meets(now, t), commUp = sel.reduce((s, d) => s + d.commOurs, 0), trail = now.parts.reduce((s, p, i) => s + sel[i].trBear * (sel[i].collected + p.pay + p.future), 0);
+  const synd = sel.some((d) => d.ours < 0.9999);
+  if (!open.length) return <div className="sub">Nothing is owed on this account, so there's nothing to discount.</div>;
+  const Row = ({ l, b, n, fmt = money, hint }) => <tr><td>{l}{hint && <div className="sub small">{hint}</div>}</td><td className="num">{b == null ? '' : fmt(b)}</td><td className="num"><b>{fmt(n)}</b></td></tr>;
+  return (<div>
+    <div className="sub small">Try an offer before you make it: an early payoff discount, a bulk paydown from the client's cash, or a discount spread over the payments left. Figures are our share only, after broker commission and syndicators. Nothing is saved or shown to the client.</div>
+    <div className="f2" style={{ marginTop: 8 }}>
+      <div><label>Apply to</label><select value={scope} onChange={(e) => setScope(e.target.value)}><option value="line">Whole line ({open.length} open draw{open.length === 1 ? '' : 's'})</option>
+        {open.map((d) => <option key={d.id} value={d.id}>{d.label}: {money(d.R)} owed</option>)}</select></div>
+      <div><label>Offer</label><select value={kind} onChange={(e) => setKind(e.target.value)}>
+        <option value="payoff">Pay off in full now</option><option value="bulk">Client pays a lump sum now (bulk paydown)</option><option value="spread">Keep paying: discount lowers the payments left</option></select></div>
+      <div><label>Discount</label><div className="row" style={{ gap: 6 }}>
+        <input value={discTxt} onChange={(e) => setDiscTxt(e.target.value)} inputMode="decimal" style={{ width: 120 }} />
+        <select value={discMode} onChange={(e) => setDiscMode(e.target.value)} style={{ width: 'auto' }}><option value="pct">% of unpaid {fin}</option><option value="amt">$ off</option></select></div>
+        <div className="sub small">Unpaid {fin}: {money(F)}. {pc(disc)} of it = {money(disc * F)}.</div></div>
+      {kind === 'bulk' && <div><label>Cash the client can pay now</label><input value={cashTxt} onChange={(e) => setCashTxt(e.target.value)} inputMode="decimal" placeholder="$25,000" />
+        <select value={effect} onChange={(e) => setEffect(e.target.value)} style={{ marginTop: 6 }}><option value="lower">Lower the payment, same number of payments</option><option value="shorter">Same payment, finish sooner</option></select>
+        <div className="sub small">Full payoff at this discount would be {money(now.payoff)}.</div></div>}
+    </div>
+    <table className="tight" style={{ marginTop: 12 }}><thead><tr><th /><th className="num">As scheduled</th><th className="num">This offer</th></tr></thead><tbody>
+      <Row l="Client pays now" b={0} n={now.pay} />
+      <Row l="Discount given" b={0} n={now.discGiven} />
+      <Row l="Still owed afterwards" b={base.future} n={now.future} />
+      <Row l={daily ? 'Daily payment' : 'Weekly payment'} b={base.newPmt} n={now.newPmt} />
+      <Row l="Payments left" b={base.newLeft} n={now.newLeft} fmt={(x) => String(x)} />
+      <Row l="Our cash out" b={base.out} n={now.out} hint={`Our share of what was funded (net of fees withheld)${commUp ? ` + ${money(commUp)} broker upfront commission` : ''}`} />
+      <Row l="Our cash back" b={base.inn} n={now.inn} hint={`Collected so far + still to come, our share${trail ? `, less ${money(trail)} trailing commission` : ''}${synd ? ', plus servicing fees from syndicators' : ''}`} />
+      <Row l="Profit" b={base.profit} n={now.profit} />
+      <Row l="Cash-on-cash multiple" b={base.multiple} n={now.multiple} fmt={mx} />
+      <Row l="Annualized return" b={base.annual} n={now.annual} fmt={(x) => pc(x)} hint="Simple: profit ÷ cash out ÷ years from funding to the last payment. An early payoff makes this jump because the money comes back sooner; the multiple shows the dollars" />
+    </tbody></table>
+    <div className={'msg ' + (ok ? 'ok' : 'err')} style={{ marginTop: 10 }}>
+      {ok ? 'This offer meets' : 'This offer misses'} the minimum return ({mx(t.minMultiple)} and {pc(t.minAnnual, 0)} a year).{' '}
+      {best == null ? 'Even with no discount this deal doesn\'t meet it.' : <>The most you can give and still meet it is <b>{pc(best)} of the unpaid {fin} ({money(best * F)})</b>.{' '}
+        <button type="button" className="btn s" onClick={() => { setDiscMode('pct'); setDiscTxt((Math.floor(best * 1000) / 10).toFixed(1)); }}>Use it</button></>}
+    </div>
+    {broker && <div className="sub small" style={{ marginTop: 6 }}>Broker {broker.name}: {pc(broker.up, 2)} upfront on each draw, {pc(broker.tr, 2)} of everything collected. A discount lowers what's collected, so it lowers trailing commission too; the upfront is already paid.</div>}
+    <form action={save} className="row" style={{ gap: 8, alignItems: 'end', marginTop: 12 }}><input type="hidden" name="account_id" value={accountId} />
+      <div><label>Minimum multiple</label><input name="min_multiple" value={t.minMultiple} onChange={(e) => setT({ ...t, minMultiple: num(e.target.value) })} inputMode="decimal" style={{ width: 100 }} /></div>
+      <div><label>Minimum annualized %</label><input name="min_annual" value={+(t.minAnnual * 100).toFixed(2)} onChange={(e) => setT({ ...t, minAnnual: num(e.target.value) / 100 })} inputMode="decimal" style={{ width: 100 }} /></div>
+      {canSave ? <button className="btn">Save as our minimum return</button> : <span className="sub small">Try other targets here; only the owner can change the saved minimum.</span>}
+    </form>
+  </div>);
+}

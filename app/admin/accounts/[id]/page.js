@@ -12,6 +12,7 @@ import { Money, Pct, RateTermFactor, ConfirmButton } from '@/app/inputs';
 import BankCard from './bank';
 import SyndicationCard from './syndication';
 import DealInfoDocs from './docs';
+import Returns from './returns';
 
 export const dynamic = 'force-dynamic';
 
@@ -74,6 +75,8 @@ export default async function Account({ params, searchParams }) {
 
     {c.payoff > 0.004 && <details className="card" style={{ marginTop: 16 }}><summary><b>Paydown calculator</b> <span className="sub small">(what the customer sees)</span></summary>
       <div style={{ marginTop: 10 }}><PaydownCalc a={a} asOf={today} /></div></details>}
+    {c.payoff > 0.004 && ['owner', 'accounting', 'underwriting'].includes(profile.role) && <details className="card" style={{ marginTop: 16 }}><summary><b>Discount &amp; return planner</b> <span className="sub small">(lender only: early payoff discounts, bulk paydowns, broker commission and our return)</span></summary>
+      <div style={{ marginTop: 10 }}><Returns sb={sb} r={r} today={today} canSave={profile.role === 'owner'} /></div></details>}
     <div className="grid g2" style={{ marginTop: 16 }}>
       <form action={addDraw} className="card"><Hidden /><h2>New draw</h2>
         <div className="sub small">Available now: {money(c.available)}. Rate, term and fee start at the account's terms; change them for this draw if needed.</div>

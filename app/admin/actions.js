@@ -238,3 +238,13 @@ export async function deleteDealDoc(fd) {
     if (r.error || s.error) back(id, { err: 'Only owner, accounting or underwriting can delete documents' }); }
   back(id, { ok: 'Document deleted' });
 }
+
+// Owner sets the internal minimum return the discount planner checks offers against.
+export async function saveReturnTargets(fd) {
+  const w = await staffOnly(); const id = fd.get('account_id');
+  if (w.profile?.role !== 'owner') back(id, { err: 'Only the owner can change the minimum return.' });
+  const mm = n(fd.get('min_multiple')), ma = n(fd.get('min_annual')) / 100;
+  if (!(mm >= 1 && mm < 10) || !(ma >= 0 && ma < 20)) back(id, { err: 'Minimum multiple must be 1 or more; annualized return 0% or more.' });
+  const { error } = await w.sb.from('return_targets').update({ min_multiple: mm, min_annual: ma, updated_at: new Date().toISOString(), updated_by: w.user.email }).eq('id', 1);
+  back(id, error ? { err: error.message } : { ok: 'Minimum return saved.' });
+}
