@@ -71,9 +71,14 @@ export default async function Account({ params, searchParams }) {
     </div>
 
     {pend.length > 0 && <div className="card" style={{ marginTop: 16 }}><h2>Customer requests</h2>
-      <table className="tight"><tbody>{pend.map((x) => <tr key={x.id}><td>{fdate(x.req_date)}</td><td>{x.kind}</td><td className="num">{money(x.amount)}</td><td>{x.note}</td>
+      <table className="tight"><tbody>{pend.map((x) => <tr key={x.id}><td>{fdate(x.req_date)}</td>
+        <td>{x.kind === 'payment' ? <><b>{{ wire: 'Wire coming', ach_push: 'ACH coming from client', ach_debit: 'Debit me by ACH' }[x.method]}</b><div className="sub small">{{ scheduled: 'Scheduled payment', pastdue: 'Past-due amount', paydown: 'Extra paydown', payoff: 'Full payoff' }[x.purpose] || ''}{x.pay_date ? ` · ${fdate(x.pay_date)}` : ''}{x.target && x.target !== 'prorata' ? ` · Draw #${a.draws.findIndex((d) => d.id === x.target) + 1} only` : ''}</div></> : x.kind}</td>
+        <td className="num">{money(x.amount)}</td><td>{x.note}</td>
         <td className="nw"><form action={decideRequest} className="row" style={{ gap: 4 }}><Hidden /><input type="hidden" name="request_id" value={x.id} />
-          <button name="decision" value="approved" className="btn s">Approve</button><button name="decision" value="declined" className="btn s d">Decline</button></form></td></tr>)}</tbody></table></div>}
+          {x.kind === 'payment' && x.method === 'ach_debit' ? <button name="decision" value="approved" className="btn s p">Approve &amp; queue the debit</button>
+            : <button name="decision" value="approved" className="btn s">{x.kind === 'payment' ? 'Acknowledge' : 'Approve'}</button>}
+          <button name="decision" value="declined" className="btn s d">Decline</button></form></td></tr>)}</tbody></table>
+      {pend.some((x) => x.kind === 'payment' && x.method !== 'ach_debit') && <div className="sub small">For a wire or client-sent ACH, record the payment under Record payment once the money arrives.</div>}</div>}
 
     <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'draw')}s</h2><DrawTable a={a} c={c} staff actions={drawActions} /></div>
     <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'payments')}</h2><PaymentTable a={a} c={c} staff actions={payActions} /></div>

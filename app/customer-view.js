@@ -3,9 +3,10 @@ import { money, fdate, todayNY } from '@/lib/fmt';
 import { Kpi, DrawTable, PaymentTable, DrawLedger } from '@/app/components';
 import PaydownCalc from '@/app/paydown-calc';
 import { Money } from '@/app/inputs';
+import PayRequest from '@/app/pay-request';
 
 // The customer's screen. Staff previews pass no actions, so nothing can be sent from a preview.
-export default function CustomerView({ a, c, requests = [], q = {}, actions }) {
+export default function CustomerView({ a, c, requests = [], q = {}, actions, instructions }) {
   const paid = c.prinPaid + c.intPaid + c.feesPaid;
   const open = requests.filter((x) => x.status === 'pending');
   return (<>
@@ -18,6 +19,9 @@ export default function CustomerView({ a, c, requests = [], q = {}, actions }) {
       <Kpi l={T(a, 'paidToDate')} v={money(paid)} />
     </div>
     {c.pastDue > 0.004 && <div className="err card" style={{ marginTop: 12 }}>{T(a, 'pastDue')}: {money(c.pastDue)}. Please contact us.</div>}
+    {c.payoff > 0.004 && <PayRequest action={actions?.requestPayment} next={c.nextAmt} nextDate={c.nextDate ? fdate(c.nextDate) : ''} pastDue={c.pastDue} payoff={c.payoff} today={todayNY()}
+      draws={a.draws.filter((d) => c.perDraw[d.id].remaining > 0.004).map((d) => ({ id: d.id, owed: c.perDraw[d.id].payoff }))} instructions={instructions} word={T(a, 'payment').toLowerCase()}
+      disabled={!actions || a.status === 'closed'} pending={requests.filter((x) => x.kind === 'payment' && x.status === 'pending')} />}
     <div className="card" style={{ marginTop: 16 }}><h2>My draws</h2><DrawTable a={a} c={c} /></div>
     <div className="card" style={{ marginTop: 16 }}><h2>My {T(a, 'payments').toLowerCase()}</h2><PaymentTable a={a} c={c} /></div>
     {a.payments.length > 0 && <details className="card fold" style={{ marginTop: 16 }}><summary><b>How each {T(a, 'payment').toLowerCase()} was applied to each draw</b></summary><div style={{ marginTop: 10 }}><DrawLedger a={a} c={c} /></div></details>}
@@ -30,7 +34,7 @@ export default function CustomerView({ a, c, requests = [], q = {}, actions }) {
       <label>Amount</label><Money name="amount" required />
       <label>Note (optional)</label><input name="note" maxLength={500} />
       <button className="btn p" style={{ marginTop: 12 }} disabled={!actions || a.status !== 'active'}>Send request</button>
-      {open.length > 0 && <div className="sub small" style={{ marginTop: 10 }}>Pending: {open.map((x) => money(x.amount)).join(', ')}</div>}
+      {open.filter((x) => x.kind === 'draw').length > 0 && <div className="sub small" style={{ marginTop: 10 }}>Pending: {open.filter((x) => x.kind === 'draw').map((x) => money(x.amount)).join(', ')}</div>}
     </form>
     <div className="disc">{T(a, 'disclosure')}</div>
   </>);

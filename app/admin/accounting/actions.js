@@ -32,6 +32,16 @@ export async function saveAchSettings(fd) {
   go('settings', { ok: 'ACH settings saved' });
 }
 
+// What customers see when they say they'll wire or send ACH, and extra addresses to email about customer requests.
+export async function savePortalSettings(fd) {
+  const { sb } = await acctOnly();
+  const emails = String(fd.get('notify_emails') || '').split(/[,;\s]+/).filter(Boolean);
+  if (emails.some((e) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))) go('settings', { err: 'One of the extra email addresses is not valid.' });
+  const [r1, r2] = await Promise.all([sb.from('portal_settings').update({ pay_instructions: String(fd.get('pay_instructions') || '').trim().slice(0, 2000) || null, updated_at: new Date().toISOString() }).eq('id', 1),
+    sb.from('ach_settings').update({ notify_emails: emails.join(', ') || null }).eq('id', 1)]);
+  const e = r1.error || r2.error; go('settings', e ? { err: e.message } : { ok: 'Payment instructions saved' });
+}
+
 // Marks sent debits cleared once the return window has passed with no return (the same job runs on a schedule).
 export async function clearNow() {
   const { sb } = await acctOnly();

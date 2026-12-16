@@ -8,7 +8,7 @@ import { compute } from '@/lib/engine.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import { abaOk, dailyData, journalRows, glLines, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
 import { syndicationRows, partnerGl } from '@/lib/syndication.mjs';
-import { saveAchSettings, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch, clearNow } from './actions';
+import { saveAchSettings, savePortalSettings, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch, clearNow } from './actions';
 import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch } from './client';
 import { ConfirmButton } from '@/app/inputs';
 
@@ -252,9 +252,15 @@ export async function Banks({ sb, list }) {
 }
 
 export async function Settings({ sb, s }) {
-  const [{ data: originators }, { data: brands }] = await Promise.all([sb.from('ach_originators').select('*').order('code'), sb.from('brands').select('*').order('sort')]);
+  const [{ data: originators }, { data: brands }, { data: ps }] = await Promise.all([sb.from('ach_originators').select('*').order('code'), sb.from('brands').select('*').order('sort'), sb.from('portal_settings').select('*').eq('id', 1).maybeSingle()]);
   const F = ({ n, l, hint, ...p }) => <div><label>{l}</label><input name={n} defaultValue={s?.[n] || ''} {...p} />{hint && <div className="sub small">{hint}</div>}</div>;
-  return (<div className="card" style={{ maxWidth: 820 }}><h2>ACH settings</h2>
+  return (<><div className="card" style={{ maxWidth: 820, marginBottom: 16 }}><h2>Customer payments</h2>
+    <p className="sub small">When a customer says they'll wire or send an ACH, the portal shows them these instructions. Accounting and underwriting staff are emailed about every customer request; add any other addresses below.</p>
+    <form action={savePortalSettings}>
+      <label>Wire and ACH instructions shown to customers</label><textarea name="pay_instructions" rows={6} defaultValue={ps?.pay_instructions || ''} placeholder={'Bank: …\nABA routing: …\nAccount: …\nBeneficiary: Trueline Capital LLC\nReference: your account ID'} style={{ width: '100%' }} />
+      <label>Also email these addresses (comma separated)</label><input name="notify_emails" defaultValue={s?.notify_emails || ''} placeholder="ops@trueline.capital" />
+      <button className="btn" style={{ marginTop: 10 }}>Save</button></form></div>
+    return (<div className="card" style={{ maxWidth: 820 }}><h2>ACH settings</h2>
     <p className="sub small">From your bank's ACH (Treasury) agreement. Only Owner and Accounting can see or change these. Every change is in the audit log.</p>
     <form action={saveAchSettings} className="grid g2">
       <F n="odfi_name" l="Bank name (ODFI)" required maxLength={23} />
@@ -295,5 +301,5 @@ export async function Settings({ sb, s }) {
           {(originators || []).map((o) => <option key={o.code} value={o.code}>{o.code} · {o.company_name}</option>)}</select>
         <button className="btn s">Save</button></form></td></tr>)}
     </tbody></table>
-  </div>);
+  </div></>);
 }

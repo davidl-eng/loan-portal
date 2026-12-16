@@ -159,10 +159,21 @@ export async function setStatus(fd) {
 export async function decideRequest(fd) {
   const { sb, user } = await staffOnly();
   const id = fd.get('account_id'), status = fd.get('decision') === 'approved' ? 'approved' : 'declined';
-  const { error } = await sb.from('requests').update({ status, decided_by: user.id, decided_at: new Date().toISOString() })
-    .eq('id', fd.get('request_id')).eq('account_id', id).eq('status', 'pending');
+  const { data: req } = await sb.from('requests').select('*').eq('id', fd.get('request_id')).eq('account_id', id).eq('status', 'pending').maybeSingle();
+  if (!req) back(id, { err: 'That request was already handled.' });
+  // An approved "debit me" request becomes a pending ACH payment, so it goes out in the next ACH file.
+  let paymentId = null;
+  if (status === 'approved' && req.kind === 'payment' && req.method === 'ach_debit') {
+    const extra = ['paydown', 'payoff'].includes(req.purpose), date = req.pay_date && req.pay_date > todayNY() ? req.pay_date : todayNY();
+    const { data: p, error } = await sb.from('payments').insert({ account_id: id, pay_date: date, amount: Number(req.amount), status: 'pending', kind: extra ? 'paydown' : 'regular', method: 'ACH',
+      target: extra ? req.target || 'prorata' : null, effect: extra ? 'reamortize' : null, ref: 'Customer request' }).select('id').single();
+    if (error) back(id, { err: error.message });
+    paymentId = p.id;
+  }
+  const { error } = await sb.from('requests').update({ status, decided_by: user.id, decided_at: new Date().toISOString(), payment_id: paymentId }).eq('id', req.id).eq('status', 'pending');
   if (error) back(id, { err: error.message });
-  back(id, { ok: 'Request ' + status + (status === 'approved' ? '. Add the draw or paydown below to post it.' : '') });
+  back(id, { ok: paymentId ? `Debit queued for ${req.pay_date && req.pay_date > todayNY() ? req.pay_date : 'today'}: it's a pending ACH payment and will be in the next ACH file.`
+    : 'Request ' + (req.kind === 'payment' && status === 'approved' ? 'acknowledged. Record the payment when it arrives.' : status + (status === 'approved' ? '. Add the draw or paydown below to post it.' : '')) });
 }
 
 
