@@ -6,7 +6,7 @@ import { T, DAYS, PER, freqOf } from '@/lib/engine.mjs';
 import { money, fdate, pct, todayNY } from '@/lib/fmt';
 import { factorFromRate } from '@/lib/rates';
 import PaydownCalc from '@/app/paydown-calc';
-import { Kpi, DrawTable, PaymentTable } from '@/app/components';
+import { Kpi, DrawTable, PaymentTable, DrawLedger } from '@/app/components';
 import { addDraw, addPayment, addFee, setPaymentStatus, markDisbursed, setStatus, decideRequest, deleteFee } from '../../actions';
 import { Money, Pct, RateTermFactor, ConfirmButton } from '@/app/inputs';
 import BankCard from './bank';
@@ -77,6 +77,7 @@ export default async function Account({ params, searchParams }) {
 
     <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'draw')}s</h2><DrawTable a={a} c={c} staff actions={drawActions} /></div>
     <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'payments')}</h2><PaymentTable a={a} c={c} staff actions={payActions} /></div>
+    {a.payments.length > 0 && <Fold title={`Ledger by ${T(a, 'draw').toLowerCase()}`} sub={`${T(a, 'principal').toLowerCase()} and ${T(a, 'finance').toLowerCase()} applied from each ${T(a, 'payment').toLowerCase()} to each ${T(a, 'draw').toLowerCase()}`}><DrawLedger a={a} c={c} /></Fold>}
 
     {c.payoff > 0.004 && <details className="card" style={{ marginTop: 16 }}><summary><b>Paydown calculator</b> <span className="sub small">(what the customer sees)</span></summary>
       <div style={{ marginTop: 10 }}><PaydownCalc a={a} asOf={today} /></div></details>}

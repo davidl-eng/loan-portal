@@ -53,19 +53,53 @@ export function PaymentTable({ a, c, staff, actions }) {
   return (
     <div style={{ overflowX: 'auto' }}><table className="tight"><thead><tr>
       <th>Date</th><th>Type</th><th className="num">Amount</th><th className="num">{T(a, 'principal')}</th><th className="num">{T(a, 'finance')}</th>
-      <th className="num">Fees</th><th>Status</th>{staff && <th>Reference</th>}{staff && <th />}
+      <th className="num">Fees</th><th>Applied to</th><th>Status</th>{staff && <th>Reference</th>}{staff && <th />}
     </tr></thead><tbody>
       {rows.map((p) => { const s = split(c, p.id); return (
         <tr key={p.id}>
           <td>{fdate(p.date)}</td><td>{p.kind === 'paydown' ? T(a, 'paydown') : T(a, 'payment')} · {p.method}</td><td className="num">{money(p.amount)}</td>
           <td className="num">{p.status === 'returned' ? '—' : money(s.prin)}</td><td className="num">{p.status === 'returned' ? '—' : money(s.int)}</td>
           <td className="num">{p.status === 'returned' ? '—' : money(s.fee)}</td>
+          <td>{p.status === 'returned' ? '' : <Applied a={a} al={c.alloc[p.id] || []} />}</td>
           <td><StatusTag s={p.status} />{p.retCode && <span className="small sub"> {p.retCode}</span>}</td>
           {staff && <td className="small">{p.ref || p.trace || ''}</td>}{staff && <td className="nw">{actions?.(p)}</td>}
         </tr>); })}
     </tbody>{(() => { const ok = rows.filter((p) => p.status !== 'returned'), sp = ok.map((p) => split(c, p.id)), sum = (f) => sp.reduce((t, x) => t + f(x), 0), ret = rows.length - ok.length;
       return <tfoot><tr style={{ fontWeight: 600, borderTop: '2px solid var(--line)' }}><td>Total</td><td className="small sub">{ok.length} {ok.length === 1 ? 'payment' : 'payments'}{ret ? `, ${ret} returned not counted` : ''}</td>
         <td className="num">{money(ok.reduce((t, p) => t + p.amount, 0))}</td><td className="num">{money(sum((x) => x.prin))}</td><td className="num">{money(sum((x) => x.int))}</td><td className="num">{money(sum((x) => x.fee))}</td>
-        <td className="small sub">{ok.some((p) => p.status === 'pending') ? 'incl. pending' : ''}</td>{staff && <td />}{staff && <td />}</tr></tfoot>; })()}</table></div>
+        <td /><td className="small sub">{ok.some((p) => p.status === 'pending') ? 'incl. pending' : ''}</td>{staff && <td />}{staff && <td />}</tr></tfoot>; })()}</table></div>
   );
+}
+
+const drawNo = (a, id) => a.draws.findIndex((d) => d.id === id) + 1;
+// One payment, split by draw: principal and interest applied to each (and which scheduled payment it covered).
+function Applied({ a, al }) {
+  const by = {}; let fee = 0, credit = 0;
+  for (const x of al) { if (x.k === 'fee') fee += x.amt; else if (x.k === 'credit') credit += x.amt;
+    else if (x.drawId) { const o = (by[x.drawId] ||= { prin: 0, int: 0, ns: new Set() }); o[x.k === 'prin' ? 'prin' : 'int'] += x.amt; o.ns.add(x.n === 'paydown' ? 'paydown' : '#' + x.n); } }
+  const ids = Object.keys(by).sort((p, q) => drawNo(a, p) - drawNo(a, q));
+  if (!ids.length && !fee && !credit) return null;
+  return <details className="fold small"><summary>{ids.length ? `${ids.length} ${ids.length === 1 ? T(a, 'draw').toLowerCase() : T(a, 'draw').toLowerCase() + 's'}` : 'fees'}</summary>
+    <table className="tight" style={{ marginTop: 4 }}><thead><tr><th>{T(a, 'draw')}</th><th className="num">{T(a, 'principal')}</th><th className="num">{T(a, 'finance')}</th><th>Covers</th></tr></thead><tbody>
+      {ids.map((id) => <tr key={id}><td>#{drawNo(a, id)}</td><td className="num">{money(by[id].prin)}</td><td className="num">{money(by[id].int)}</td><td className="sub">{[...by[id].ns].join(', ')}</td></tr>)}
+      {fee > 0.004 && <tr><td>Fees</td><td colSpan={3} className="num">{money(fee)}</td></tr>}
+      {credit > 0.004 && <tr><td>Credit</td><td colSpan={3} className="num">{money(credit)}</td></tr>}</tbody></table></details>;
+}
+
+// Ledger by draw: every payment applied to the draw, with the balances left after it.
+export function DrawLedger({ a, c }) {
+  const pays = [...a.payments].filter((p) => p.status !== 'returned').sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : 0));
+  return a.draws.map((d, i) => {
+    const pd = c.perDraw[d.id]; let prin = 0, int = 0; const rows = [];
+    for (const p of pays) { const al = (c.alloc[p.id] || []).filter((x) => x.drawId === d.id); if (!al.length) continue;
+      const pp = al.filter((x) => x.k === 'prin').reduce((t, x) => t + x.amt, 0), ii = al.filter((x) => x.k === 'int').reduce((t, x) => t + x.amt, 0);
+      prin += pp; int += ii; rows.push({ p, pp, ii, out: d.amount - prin, rtr: pd.total - prin - int }); }
+    return <div key={d.id} style={{ marginTop: i ? 16 : 0 }}><b>{T(a, 'draw')} #{i + 1}</b> <span className="sub small">{fdate(d.date)} · {money(d.amount)} · {T(a, 'totalRepay').toLowerCase()} {money(pd.total)}</span>
+      {rows.length ? <div style={{ overflowX: 'auto' }}><table className="tight" style={{ marginTop: 4 }}><thead><tr><th>Date</th><th>Type</th><th className="num">{T(a, 'principal')} applied</th><th className="num">{T(a, 'finance')} applied</th>
+        <th className="num">{T(a, 'principal')} left</th><th className="num">{a.mode === 'mca' ? 'RTR' : 'Full balance'} left</th><th /></tr></thead><tbody>
+        {rows.map(({ p, pp, ii, out, rtr }) => <tr key={p.id}><td>{fdate(p.date)}</td><td>{p.kind === 'paydown' ? T(a, 'paydown') : T(a, 'payment')}</td><td className="num">{money(pp)}</td><td className="num">{money(ii)}</td>
+          <td className="num">{money(out)}</td><td className="num">{money(rtr)}</td><td>{p.status === 'pending' ? <StatusTag s="pending" /> : ''}</td></tr>)}</tbody>
+        <tfoot><tr style={{ fontWeight: 600 }}><td>Total</td><td /><td className="num">{money(prin)}</td><td className="num">{money(int)}</td><td /><td /><td /></tr></tfoot></table></div>
+        : <div className="sub small">No {T(a, 'payments').toLowerCase()} applied yet.</div>}</div>;
+  });
 }

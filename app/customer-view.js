@@ -1,6 +1,6 @@
 import { T, freqWord } from '@/lib/engine.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
-import { Kpi, DrawTable, PaymentTable } from '@/app/components';
+import { Kpi, DrawTable, PaymentTable, DrawLedger } from '@/app/components';
 import PaydownCalc from '@/app/paydown-calc';
 import { Money } from '@/app/inputs';
 
@@ -20,6 +20,7 @@ export default function CustomerView({ a, c, requests = [], q = {}, actions }) {
     {c.pastDue > 0.004 && <div className="err card" style={{ marginTop: 12 }}>{T(a, 'pastDue')}: {money(c.pastDue)}. Please contact us.</div>}
     <div className="card" style={{ marginTop: 16 }}><h2>My draws</h2><DrawTable a={a} c={c} /></div>
     <div className="card" style={{ marginTop: 16 }}><h2>My {T(a, 'payments').toLowerCase()}</h2><PaymentTable a={a} c={c} /></div>
+    {a.payments.length > 0 && <details className="card fold" style={{ marginTop: 16 }}><summary><b>How each {T(a, 'payment').toLowerCase()} was applied to each draw</b></summary><div style={{ marginTop: 10 }}><DrawLedger a={a} c={c} /></div></details>}
     {c.payoff > 0.004 && <details className="card fold" style={{ marginTop: 16 }}>
       <summary><h2 style={{ display: 'inline' }}>Paydown calculator</h2> <span className="sub small">See how an extra payment would lower your {freqWord(a)} payment</span></summary>
       <div style={{ marginTop: 12 }}><PaydownCalc a={a} asOf={todayNY()} requestAction={actions && a.status !== 'closed' ? actions.requestPaydown : null} /></div></details>}
