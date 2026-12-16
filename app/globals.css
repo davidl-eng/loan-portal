@@ -46,3 +46,5 @@ details.fold>summary{cursor:pointer;list-style:none}details.fold>summary::-webki
 details.fold>summary::before{content:'▸';display:inline-block;width:16px;color:var(--mute)}details.fold[open]>summary::before{content:'▾'}
 .msg{padding:9px 12px;border-radius:8px;font-size:13px}.msg.err{background:var(--badbg);color:var(--bad)}.msg.ok{background:var(--okbg);color:var(--ok)}
 .tabs a{padding:9px 12px;color:var(--mute);border-bottom:2px solid transparent;white-space:nowrap;text-decoration:none}.tabs a.on{color:var(--brand);border-color:var(--brand);font-weight:600}
+
+.unbox .card{border:0;padding:0;background:none;margin-top:0!important}.unbox>.card>h2:first-child,.unbox>form.card>h2:first-child{display:none}

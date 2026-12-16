@@ -22,3 +22,12 @@ test('broker trailing and syndication reduce our return; max discount meets the 
   assert.ok(Math.abs(run(m).multiple - 1.25) < 0.001);
   assert.equal(maxDiscount(run, { minMultiple: 2 }), null);
 });
+import { repriceDisc, minFactor } from '../lib/returns.mjs';
+test('re-price from 1.35 to 1.17 if paid within 30 days', () => {
+  const x = { ...d, total: 40500 };
+  const k = repriceDisc(x, 1.17); assert.ok(Math.abs(k - 5400 / 7000) < 1e-9);
+  const s = scenario(x, { disc: k, asOf: '2026-04-01', payBy: '2026-05-01' });
+  assert.equal(s.payoff, 21600); assert.equal(s.end, '2026-05-01'); assert.equal(s.inn, 35100);
+  const run = (f) => combine([scenario(x, { disc: repriceDisc(x, f), asOf: '2026-04-01', payBy: '2026-05-01' })]);
+  const f = minFactor(run, { minMultiple: 1.25 }, 1.35); assert.ok(Math.abs(run(f).multiple - 1.25) < 0.001);
+});

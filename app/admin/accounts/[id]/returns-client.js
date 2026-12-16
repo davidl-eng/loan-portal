@@ -1,6 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
-import { scenario, combine, meets, maxDiscount } from '@/lib/returns.mjs';
+import { scenario, combine, meets, maxDiscount, repriceDisc, factorOf, minFactor } from '@/lib/returns.mjs';
+import { factorFromRate } from '@/lib/rates';
 import { money } from '@/lib/fmt';
 
 const num = (s) => Number(String(s).replace(/[^0-9.]/g, '')) || 0;
@@ -12,6 +13,7 @@ export default function ReturnPlanner({ draws, asOf, daily, broker, targets, can
   const [scope, setScope] = useState('line'), [kind, setKind] = useState('payoff'), [discMode, setDiscMode] = useState('pct');
   const [discTxt, setDiscTxt] = useState('0'), [cashTxt, setCashTxt] = useState(''), [effect, setEffect] = useState('lower');
   const [t, setT] = useState(targets);
+  const [rpMode, setRpMode] = useState('factor'), [rpTxt, setRpTxt] = useState(''), [rpDays, setRpDays] = useState('30');
   const fin = mca ? 'discount (factor) amount' : 'finance charge';
   const sel = scope === 'line' ? open : open.filter((d) => d.id === scope);
   const F = sel.reduce((s, d) => s + d.F, 0), R = sel.reduce((s, d) => s + d.R, 0);
@@ -24,7 +26,14 @@ export default function ReturnPlanner({ draws, asOf, daily, broker, targets, can
     return { ...combine(res), parts: res };
   };
   const base = useMemo(() => combine(sel.map((d) => scenario(d, { disc: 0, cash: 0, effect: 'lower', asOf, freqDays }))), [scope, sel.length]);
-  const now = run(disc), best = maxDiscount((x) => run(x), t);
+  // Re-price: a new factor (or annual rate, turned into a factor over each draw's own term) if paid off within N days
+  const per = daily ? 260 : 52, payBy = new Date(new Date(asOf).getTime() + (num(rpDays) || 0) * 86400000).toISOString().slice(0, 10);
+  const newF = (d) => rpMode === 'factor' ? num(rpTxt) : factorFromRate(num(rpTxt) / 100, d.term, per);
+  const runRp = (fOf) => { const res = sel.map((d) => scenario(d, { disc: repriceDisc(d, fOf(d)), cash: null, asOf, freqDays, payBy })); return { ...combine(res), parts: res }; };
+  const curF = sel.length === 1 ? factorOf(sel[0]) : null, maxF = Math.max(1, ...sel.map(factorOf));
+  const reprice = kind === 'reprice', rpReady = reprice && num(rpTxt) > 0 && sel.every((d) => Number.isFinite(newF(d)) && newF(d) >= 1);
+  const now = reprice ? (rpReady ? runRp(newF) : run(0, 'payoff')) : run(disc), best = reprice ? null : maxDiscount((x) => run(x), t);
+  const floorF = reprice ? minFactor((f) => runRp(() => f), t, maxF) : null;
   const ok = meets(now, t), commUp = sel.reduce((s, d) => s + d.commOurs, 0), trail = now.parts.reduce((s, p, i) => s + sel[i].trBear * (sel[i].collected + p.pay + p.future), 0);
   const synd = sel.some((d) => d.ours < 0.9999);
   if (!open.length) return <div className="sub">Nothing is owed on this account, so there's nothing to discount.</div>;
@@ -35,11 +44,17 @@ export default function ReturnPlanner({ draws, asOf, daily, broker, targets, can
       <div><label>Apply to</label><select value={scope} onChange={(e) => setScope(e.target.value)}><option value="line">Whole line ({open.length} open draw{open.length === 1 ? '' : 's'})</option>
         {open.map((d) => <option key={d.id} value={d.id}>{d.label}: {money(d.R)} owed</option>)}</select></div>
       <div><label>Offer</label><select value={kind} onChange={(e) => setKind(e.target.value)}>
-        <option value="payoff">Pay off in full now</option><option value="bulk">Client pays a lump sum now (bulk paydown)</option><option value="spread">Keep paying: discount lowers the payments left</option></select></div>
-      <div><label>Discount</label><div className="row" style={{ gap: 6 }}>
+        <option value="payoff">Pay off in full now</option><option value="bulk">Client pays a lump sum now (bulk paydown)</option><option value="spread">Keep paying: discount lowers the payments left</option><option value="reprice">Re-price: new factor or rate if paid off within a set number of days</option></select></div>
+      {reprice ? <div><label>New {rpMode === 'factor' ? 'factor rate' : 'annual rate %'}</label><div className="row" style={{ gap: 6 }}>
+        <input value={rpTxt} onChange={(e) => setRpTxt(e.target.value)} inputMode="decimal" placeholder={rpMode === 'factor' ? '1.17' : '40'} style={{ width: 120 }} />
+        <select value={rpMode} onChange={(e) => setRpMode(e.target.value)} style={{ width: 'auto' }}><option value="factor">factor</option><option value="rate">annual rate %</option></select></div>
+        <div className="sub small">{curF ? `This draw is at ${curF.toFixed(4)} now. ` : `Draws are at ${sel.map((d) => factorOf(d).toFixed(2)).join(', ')} now. `}Payments already made count toward the new total.</div>
+        <label style={{ marginTop: 6 }}>If paid off within (days)</label><input value={rpDays} onChange={(e) => setRpDays(e.target.value.replace(/\D/g, ''))} inputMode="numeric" style={{ width: 120 }} />
+        <div className="sub small">Payoff due by {payBy}{rpReady ? `: ${money(now.pay)}` : ''}.</div></div>
+      : <div><label>Discount</label><div className="row" style={{ gap: 6 }}>
         <input value={discTxt} onChange={(e) => setDiscTxt(e.target.value)} inputMode="decimal" style={{ width: 120 }} />
         <select value={discMode} onChange={(e) => setDiscMode(e.target.value)} style={{ width: 'auto' }}><option value="pct">% of unpaid {fin}</option><option value="amt">$ off</option></select></div>
-        <div className="sub small">Unpaid {fin}: {money(F)}. {pc(disc)} of it = {money(disc * F)}.</div></div>
+        <div className="sub small">Unpaid {fin}: {money(F)}. {pc(disc)} of it = {money(disc * F)}.</div></div>}
       {kind === 'bulk' && <div><label>Cash the client can pay now</label><input value={cashTxt} onChange={(e) => setCashTxt(e.target.value)} inputMode="decimal" placeholder="$25,000" />
         <select value={effect} onChange={(e) => setEffect(e.target.value)} style={{ marginTop: 6 }}><option value="lower">Lower the payment, same number of payments</option><option value="shorter">Same payment, finish sooner</option></select>
         <div className="sub small">Full payoff at this discount would be {money(now.payoff)}.</div></div>}
@@ -57,8 +72,10 @@ export default function ReturnPlanner({ draws, asOf, daily, broker, targets, can
       <Row l="Annualized return" b={base.annual} n={now.annual} fmt={(x) => pc(x)} hint="Simple: profit ÷ cash out ÷ years from funding to the last payment. An early payoff makes this jump because the money comes back sooner; the multiple shows the dollars" />
     </tbody></table>
     <div className={'msg ' + (ok ? 'ok' : 'err')} style={{ marginTop: 10 }}>
-      {ok ? 'This offer meets' : 'This offer misses'} the minimum return ({mx(t.minMultiple)} and {pc(t.minAnnual, 0)} a year).{' '}
-      {best == null ? 'Even with no discount this deal doesn\'t meet it.' : <>The most you can give and still meet it is <b>{pc(best)} of the unpaid {fin} ({money(best * F)})</b>.{' '}
+      {reprice && !rpReady ? 'Enter the new factor or rate to see this offer.' : <>{ok ? 'This offer meets' : 'This offer misses'} the minimum return ({mx(t.minMultiple)} and {pc(t.minAnnual, 0)} a year).</>}{' '}
+      {reprice ? (floorF == null ? 'Even at the current pricing this deal doesn\'t meet it.' : <>The lowest factor that still meets it, paid within {num(rpDays) || 0} days, is <b>{floorF.toFixed(4)}</b>.{' '}
+        <button type="button" className="btn s" onClick={() => { setRpMode('factor'); setRpTxt((Math.ceil(floorF * 10000) / 10000).toFixed(4)); }}>Use it</button></>)
+      : best == null ? 'Even with no discount this deal doesn\'t meet it.' : <>The most you can give and still meet it is <b>{pc(best)} of the unpaid {fin} ({money(best * F)})</b>.{' '}
         <button type="button" className="btn s" onClick={() => { setDiscMode('pct'); setDiscTxt((Math.floor(best * 1000) / 10).toFixed(1)); }}>Use it</button></>}
     </div>
     {broker && <div className="sub small" style={{ marginTop: 6 }}>Broker {broker.name}: {pc(broker.up, 2)} upfront on each draw, {pc(broker.tr, 2)} of everything collected. A discount lowers what's collected, so it lowers trailing commission too; the upfront is already paid.</div>}

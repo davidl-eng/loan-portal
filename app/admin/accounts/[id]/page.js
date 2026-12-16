@@ -13,8 +13,12 @@ import BankCard from './bank';
 import SyndicationCard from './syndication';
 import DealInfoDocs from './docs';
 import Returns from './returns';
+import OpenHash from '@/app/open-hash';
 
 export const dynamic = 'force-dynamic';
+
+// A folded section: one line until you open it.
+const Fold = ({ title, sub, id, children }) => <details className="card fold" id={id} style={{ marginTop: 12 }}><summary><b>{title}</b>{sub && <span className="sub small"> · {sub}</span>}</summary><div className="unbox" style={{ marginTop: 10 }}>{children}</div></details>;
 
 export default async function Account({ params, searchParams }) {
   const { id } = await params; const q = await searchParams;
@@ -53,6 +57,7 @@ export default async function Account({ params, searchParams }) {
         <select name="status" defaultValue={a.status} style={{ width: 'auto' }}><option value="active">Active</option><option value="frozen">Frozen (no draws)</option><option value="closed">Closed</option></select>
         <button className="btn s">Change</button></form>
     </div>
+    <OpenHash />
     {q.err && <div className="err card" style={{ marginTop: 12 }}>{q.err}</div>}
     {q.ok && <div className="note" style={{ marginTop: 12 }}>{q.ok}</div>}
 
@@ -77,8 +82,8 @@ export default async function Account({ params, searchParams }) {
       <div style={{ marginTop: 10 }}><PaydownCalc a={a} asOf={today} /></div></details>}
     {c.payoff > 0.004 && ['owner', 'accounting', 'underwriting'].includes(profile.role) && <details className="card" style={{ marginTop: 16 }}><summary><b>Discount &amp; return planner</b> <span className="sub small">(lender only: early payoff discounts, bulk paydowns, broker commission and our return)</span></summary>
       <div style={{ marginTop: 10 }}><Returns sb={sb} r={r} today={today} canSave={profile.role === 'owner'} /></div></details>}
-    <div className="grid g2" style={{ marginTop: 16 }}>
-      <form action={addDraw} className="card"><Hidden /><h2>New draw</h2>
+    <div>
+      <Fold title={'New ' + T(a, 'draw').toLowerCase()} sub={`${money(c.available)} available`}><form action={addDraw} className="card"><Hidden /><h2>New draw</h2>
         <div className="sub small">Available now: {money(c.available)}. Rate, term and fee start at the account's terms; change them for this draw if needed.</div>
         <div className="f2">
           <div><label>Amount</label><Money name="amount" required /></div>
@@ -88,9 +93,9 @@ export default async function Account({ params, searchParams }) {
           <div><label>Note</label><input name="note" /></div>
         </div>
         <button className="btn p" style={{ marginTop: 14 }} disabled={a.status !== 'active'}>Add draw</button>
-      </form>
+      </form></Fold>
 
-      <form action={addPayment} className="card"><Hidden /><h2>Record payment</h2>
+      <Fold title="Record payment"><form action={addPayment} className="card"><Hidden /><h2>Record payment</h2>
         <div className="f2">
           <div><label>Amount</label><Money name="amount" required /></div>
           <div><label>Date</label><input name="date" type="date" defaultValue={today} required /></div>
@@ -104,9 +109,9 @@ export default async function Account({ params, searchParams }) {
           <div><label>Paydown effect</label><select name="effect" defaultValue={a.pdEffect}><option value="reamortize">Lower the payment</option><option value="shorten">Keep payment, finish sooner</option></select></div>
         </div>
         <button className="btn p" style={{ marginTop: 14 }}>Record payment</button>
-      </form>
+      </form></Fold>
 
-      <form action={addFee} className="card"><Hidden /><h2>Add fee</h2>
+      <Fold title="Fees" sub={a.fees.length ? `${a.fees.length} on the account · ${money(c.feesDue)} unpaid` : 'none yet'}><form action={addFee} className="card"><Hidden /><h2>Add fee</h2>
         <div className="f2">
           <div><label>Amount</label><Money name="amount" required /></div>
           <div><label>Date</label><input name="date" type="date" defaultValue={today} required /></div>
@@ -115,13 +120,13 @@ export default async function Account({ params, searchParams }) {
         <button className="btn" style={{ marginTop: 14 }}>Add fee</button>
       </form>
       {a.fees.length > 0 && <div className="card"><h2>Fees</h2><table className="tight" style={{ marginTop: 12 }}><tbody>{a.fees.map((f) => <tr key={f.id}><td>{fdate(f.date)}</td><td>{f.desc}</td><td className="num">{money(f.amount)}</td>
-          <td><form action={deleteFee}><Hidden /><input type="hidden" name="fee_id" value={f.id} /><ConfirmButton className="btn s d" message="Delete this fee?">Delete</ConfirmButton></form></td></tr>)}</tbody></table></div>}
+          <td><form action={deleteFee}><Hidden /><input type="hidden" name="fee_id" value={f.id} /><ConfirmButton className="btn s d" message="Delete this fee?">Delete</ConfirmButton></form></td></tr>)}</tbody></table></div>}</Fold>
 
-      {['owner', 'accounting'].includes(profile.role) && <BankCard sb={sb} accountId={a.id} />}
-      <DealInfoDocs sb={sb} a={a} canDelete={['owner', 'accounting', 'underwriting'].includes(profile.role)} />
-      <SyndicationCard sb={sb} r={r} canEdit={['owner', 'accounting', 'underwriting'].includes(profile.role)} />
+      {['owner', 'accounting'].includes(profile.role) && <Fold title="Bank account & voided check" id="bank-fold"><BankCard sb={sb} accountId={a.id} /></Fold>}
+      <Fold title="Business & documents"><DealInfoDocs sb={sb} a={a} canDelete={['owner', 'accounting', 'underwriting'].includes(profile.role)} /></Fold>
+      <Fold title="Broker & syndication"><SyndicationCard sb={sb} r={r} canEdit={['owner', 'accounting', 'underwriting'].includes(profile.role)} /></Fold>
 
-      <div className="card"><h2>Terms</h2>
+      <Fold title="Terms"><div className="card"><h2>Terms</h2>
         <div className="preview" style={{ marginTop: 0 }}>
           <div><span>{T(a, 'limit')}</span><b>{money(a.limit)}</b></div>
           <div><span>Default rate</span><b>{pct(a.defRate)}</b></div>
@@ -133,7 +138,7 @@ export default async function Account({ params, searchParams }) {
           <div><span>Line term</span><b>{a.evergreen ? 'Evergreen' : fdate(a.expires)}</b></div>
           <div><span>Default factor rate</span><b>{factorFromRate(a.defRate, a.defTerm, PER[freqOf(a)]).toFixed(4)}</b></div>
         </div>
-      </div>
+      </div></Fold>
     </div>
   </>);
 }
