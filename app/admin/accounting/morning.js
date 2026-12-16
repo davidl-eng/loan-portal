@@ -1,5 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
+import { BankImport } from './client';
 import { parseRemittance, parseReturns, buildImport, importCsv, bounceEmailRows, namesFromSheet, parseManual, bizAdd } from '@/lib/bankreports.mjs';
 import { ExcelButton } from './client';
 
@@ -12,7 +13,7 @@ const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 function save(blob, name) { const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); }
 const loadNames = () => { try { return JSON.parse(localStorage.getItem(NAMES_KEY) || 'null'); } catch { return null; } };
 
-export function MorningReports() {
+export function MorningReports({ portalDeals = [] }) {
   const [remit, setRemit] = useState(null), [rets, setRets] = useState(null), [err, setErr] = useState('');
   const [names, setNames] = useState(() => (typeof window === 'undefined' ? null : loadNames()));
   const [manual, setManual] = useState(''), [notes, setNotes] = useState({}), [payDates, setPayDates] = useState(null), [copied, setCopied] = useState('');
@@ -40,6 +41,11 @@ export function MorningReports() {
   const flags = rows.filter((r) => r.flag), unnamed = names ? rows.filter((r) => !names.map[String(r.id).replace(/-[A-Z]$/, '').toUpperCase()] && r.kind !== 'manual') : [];
   const sum = (k) => all.filter(k).reduce((s, r) => s + r.amount, 0);
   const byCode = email.reduce((m, r) => { const c = r.code.slice(0, 3); m[c] = m[c] || { n: 0, t: 0 }; m[c].n++; m[c].t += r.amount; return m; }, {});
+  // Returns on deals that live in the portal (their ACH ID is the Deal ID, e.g. LOC-1003) post straight to that deal's ledger.
+  const portalIds = useMemo(() => new Set(portalDeals.map((d) => d.dealId.toUpperCase())), [portalDeals]);
+  const portalRets = useMemo(() => (rets?.items || []).filter((x) => portalIds.has(String(x.id).trim().toUpperCase())), [rets, portalIds]);
+  const preset = useMemo(() => (portalRets.length ? { name: (rets?.file || 'Return report') + ' (portal deals)', aoa: [['Deal ID', 'Date', 'Amount', 'Code', 'Trace / reference', 'Note'],
+    ...portalRets.map((x) => [String(x.id).trim().toUpperCase(), us(x.settlement || rets.date), x.amount, x.code, x.origTrace || '', x.codeText || ''])] } : null), [portalRets, rets]);
   const keyOf = (r, i) => `${r.id}|${r.amount}|${r.effective}|${i}`;
 
   const copyEmail = async () => {
@@ -57,6 +63,8 @@ export function MorningReports() {
   const importDate = (rets?.date || remit?.date || '').replace(/-/g, '.');
 
   return (<div className="grid">
+    {preset && <BankImport accounts={portalDeals} preset={preset} title={`Post ${portalRets.length} return${portalRets.length === 1 ? '' : 's'} on portal deals to their ledgers`} />}
+    {rets && !portalRets.length && portalDeals.length > 0 && <div className="card small">No returns on portal deals in this report. Portal debits with no return clear by themselves after the return window.</div>}
     <div className="card" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); onDrop([...e.dataTransfer.files]); }}>
       <h3>Morning bank reports</h3>
       <p className="small">Drop in the two bank reports (you can drop both at once). They're read on this computer only: nothing is uploaded, and account numbers are cut to the last 4 digits as they're read.</p>

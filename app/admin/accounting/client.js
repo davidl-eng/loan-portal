@@ -59,8 +59,10 @@ export function RevealNumber({ accountId, last4 }) {
 
 function parseText(t) { return String(t).split(/\r?\n/).filter((l) => l.trim()).map((l) => (l.includes('\t') ? l.split('\t') : l.split(',')).map((c) => c.replace(/^"|"$/g, '').trim())); }
 
-export function BankImport({ accounts }) {
-  const [src, setSrc] = useState(null); const [assign, setAssign] = useState({}); const [paste, setPaste] = useState('');
+export function BankImport({ accounts, preset, title }) {
+  const [src, setSrc] = useState(preset || null);
+  const [assign, setAssign] = useState({}); const [paste, setPaste] = useState('');
+  useEffect(() => { if (preset) { setSrc(preset); setAssign({}); } }, [preset]);
   const [st, act, pending] = useActionState(postBankRows, null);
   useEffect(() => { if (st?.ok) { setSrc(null); setAssign({}); setPaste(''); } }, [st]);
   const rows = useMemo(() => (src ? matchBankRows(src.aoa, accounts, assign) : []), [src, accounts, assign]);
@@ -78,7 +80,8 @@ export function BankImport({ accounts }) {
   };
   return (<>
     <div className="card">
-      <h2>Post bank activity: cleared payments and bounces</h2>
+      <h2>{title || 'Post bank activity: cleared payments and bounces'}</h2>
+      {!preset && <>
       <p className="sub small" style={{ maxWidth: 860 }}>One row per item with the deal's <b>Deal ID</b> and a <b>Code</b>: <span className="mono">CLEARED</span> or the return reason (<span className="mono">R01</span>, <span className="mono">R08</span> …).
         Cleared rows confirm the pending debit (or add a new payment); bounce rows mark the matching payment returned and add the returned-payment fee. Columns: {BK_COLS.join(', ')}. Column order doesn't matter if the first row has headers.</p>
       <div className="row" style={{ gap: 8 }}>
@@ -88,6 +91,7 @@ export function BankImport({ accounts }) {
       </div>
       <textarea rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'Deal ID\tDate\tAmount\tCode\tTrace / reference'} style={{ marginTop: 8 }} />
       <div className="row" style={{ marginTop: 8 }}><div className="sp" /><button type="button" className="btn" disabled={!paste.trim()} onClick={() => { setSrc({ aoa: parseText(paste), name: 'Pasted rows' }); setAssign({}); }}>Sort pasted rows</button></div>
+      </>}
       {st?.error && <div className="msg err" style={{ marginTop: 10 }}>{st.error}</div>}
       {st?.ok && <div className="msg ok" style={{ marginTop: 10 }}>{st.ok}</div>}
     </div>

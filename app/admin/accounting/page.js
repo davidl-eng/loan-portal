@@ -36,7 +36,7 @@ export default async function Accounting({ searchParams }) {
   if (tab === 'journal') body = await Journal({ q, list, sb });
   if (tab === 'settings') body = await Settings({ sb, s });
   if (tab === 'sheet') body = await Sheet({ sb, s });
-  if (tab === 'morning') body = <MorningReports />;
+  if (tab === 'morning') body = <MorningReports portalDeals={list.map(({ a }) => ({ id: a.id, dealId: a.dealId, name: a.name, nsfFee: a.nsfFee, payments: a.payments }))} />;
   if (tab === 'banks') body = await Banks({ sb, list });
   return (<>
     <h1>Accounting</h1>
