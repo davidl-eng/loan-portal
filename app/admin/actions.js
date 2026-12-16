@@ -299,3 +299,33 @@ export async function applyOffer(fd) {
   const { error } = await sb.from('offers').update({ status: 'applied', applied_at: new Date().toISOString(), discount_payment_id: pid }).eq('id', o.id);
   back(id, error ? { err: error.message } : { ok: `Offer applied${pid ? `: ${Number(o.discount).toFixed(2)} discount credited` : ''}. Make sure the client's payment is recorded as a paydown on the same draw.` });
 }
+
+// Undo the last step on an offer: applied -> confirmed (removes the discount credit), withdrawn -> back, confirmed -> waiting on the client.
+export async function undoOffer(fd) {
+  const { sb } = await staffOnly(); const id = fd.get('account_id');
+  const { data: o } = await sb.from('offers').select('*').eq('id', fd.get('offer_id')).eq('account_id', id).maybeSingle();
+  if (!o) back(id, { err: 'Offer not found' });
+  let patch, msg;
+  if (o.status === 'applied') {
+    if (o.discount_payment_id) { const { error } = await sb.from('payments').delete().eq('id', o.discount_payment_id).eq('method', 'Discount'); if (error) back(id, { err: error.message }); }
+    patch = { status: o.accepted_at ? 'accepted' : 'offered', applied_at: null, discount_payment_id: null }; msg = 'Undone: the discount credit was removed and the offer is open again.';
+  } else if (o.status === 'cancelled') { patch = { status: o.accepted_at ? 'accepted' : 'offered' }; msg = 'Undone: the offer is back and the client can see it again.'; }
+  else if (o.status === 'accepted') { patch = { status: 'offered', accepted_at: null, accepted_by: null, accept_method: null }; msg = 'Undone: the offer is waiting on the client to confirm again. Their payment request (if any) is still listed under Customer requests.'; }
+  else back(id, { err: 'Nothing to undo on that offer.' });
+  const { error } = await sb.from('offers').update(patch).eq('id', o.id);
+  back(id, error ? { err: error.message } : { ok: msg });
+}
+
+// Undo an approve/decline on a customer request. A debit it queued is removed too, unless it's already in an ACH file.
+export async function undoRequest(fd) {
+  const { sb } = await staffOnly(); const id = fd.get('account_id');
+  const { data: q } = await sb.from('requests').select('*').eq('id', fd.get('request_id')).eq('account_id', id).neq('status', 'pending').maybeSingle();
+  if (!q) back(id, { err: 'Nothing to undo on that request.' });
+  if (q.payment_id) {
+    const { data: p } = await sb.from('payments').select('id,status,batch_id').eq('id', q.payment_id).maybeSingle();
+    if (p && (p.batch_id || p.status !== 'pending')) back(id, { err: 'The debit from this request is already in an ACH file (or has cleared). Void the batch or edit the payment instead.' });
+    if (p) { const { error } = await sb.from('payments').delete().eq('id', p.id); if (error) back(id, { err: error.message }); }
+  }
+  const { error } = await sb.from('requests').update({ status: 'pending', decided_by: null, decided_at: null, payment_id: null }).eq('id', q.id);
+  back(id, error ? { err: error.message } : { ok: `Undone: the request is waiting again${q.payment_id ? ' and the queued debit was removed' : ''}.` });
+}

@@ -7,7 +7,7 @@ import { money, fdate, pct, todayNY } from '@/lib/fmt';
 import { factorFromRate } from '@/lib/rates';
 import PaydownCalc from '@/app/paydown-calc';
 import { Kpi, DrawTable, PaymentTable, DrawLedger } from '@/app/components';
-import { addDraw, addPayment, addFee, setPaymentStatus, markDisbursed, setStatus, decideRequest, deleteFee, createOffer, cancelOffer, applyOffer } from '../../actions';
+import { addDraw, addPayment, addFee, setPaymentStatus, markDisbursed, setStatus, decideRequest, deleteFee, createOffer, cancelOffer, applyOffer, undoOffer, undoRequest } from '../../actions';
 import { Money, Pct, RateTermFactor, ConfirmButton } from '@/app/inputs';
 import BankCard from './bank';
 import SyndicationCard from './syndication';
@@ -41,6 +41,7 @@ export default async function Account({ params, searchParams }) {
     <form action={markDisbursed} className="row" style={{ gap: 4 }}><Hidden /><input type="hidden" name="draw_id" value={d.id} />
       <input name="ref" placeholder="Wire/ACH ref" style={{ width: 100, padding: '3px 6px' }} /><button className="btn s">Mark funded</button></form>);
   const pend = requests.filter((x) => x.status === 'pending');
+  const handled = requests.filter((x) => x.status !== 'pending' && x.decided_at && Date.now() - new Date(x.decided_at).getTime() < 30 * 86400000).slice(0, 10);
 
   return (<>
     <Link className="back" href="/admin">← Portfolio</Link>
@@ -70,7 +71,7 @@ export default async function Account({ params, searchParams }) {
       <Kpi l={T(a, 'pastDue')} v={money(c.pastDue)} s={c.dpd ? `${c.dpd} days` : ''} />
     </div>
 
-    {pend.length > 0 && <div className="card" style={{ marginTop: 16 }}><h2>Customer requests</h2>
+    {(pend.length > 0 || handled.length > 0) && <div className="card" style={{ marginTop: 16 }}><h2>Customer requests</h2>
       <table className="tight"><tbody>{pend.map((x) => <tr key={x.id}><td>{fdate(x.req_date)}</td>
         <td>{x.kind === 'payment' ? <><b>{{ wire: 'Wire coming', ach_push: 'ACH coming from client', ach_debit: 'Debit me by ACH' }[x.method]}</b><div className="sub small">{{ scheduled: 'Scheduled payment', pastdue: 'Past-due amount', paydown: 'Extra paydown', payoff: 'Full payoff' }[x.purpose] || ''}{x.pay_date ? ` · ${fdate(x.pay_date)}` : ''}{x.target && x.target !== 'prorata' ? ` · Draw #${a.draws.findIndex((d) => d.id === x.target) + 1} only` : ''}</div></> : x.kind}</td>
         <td className="num">{money(x.amount)}</td><td>{x.note}</td>
@@ -78,19 +79,25 @@ export default async function Account({ params, searchParams }) {
           {x.kind === 'payment' && x.method === 'ach_debit' ? <button name="decision" value="approved" className="btn s p">Approve &amp; queue the debit</button>
             : <button name="decision" value="approved" className="btn s">{x.kind === 'payment' ? 'Acknowledge' : 'Approve'}</button>}
           <button name="decision" value="declined" className="btn s d">Decline</button></form></td></tr>)}</tbody></table>
-      {pend.some((x) => x.kind === 'payment' && x.method !== 'ach_debit') && <div className="sub small">For a wire or client-sent ACH, record the payment under Record payment once the money arrives.</div>}</div>}
+      {pend.some((x) => x.kind === 'payment' && x.method !== 'ach_debit') && <div className="sub small">For a wire or client-sent ACH, record the payment under Record payment once the money arrives.</div>}
+      {handled.length > 0 && <details className="fold" style={{ marginTop: 8 }}><summary className="small">Recently handled ({handled.length})</summary><table className="tight"><tbody>
+        {handled.map((x) => <tr key={x.id}><td>{fdate(x.req_date)}</td><td>{x.kind === 'payment' ? { wire: 'Wire coming', ach_push: 'ACH from client', ach_debit: 'Debit by ACH' }[x.method] : x.kind}</td><td className="num">{money(x.amount)}</td>
+          <td><span className={'tag' + (x.status === 'approved' ? ' ok' : '')}>{x.status === 'approved' ? (x.payment_id ? 'Approved, debit queued' : 'Approved') : 'Declined'}</span> <span className="sub small">{fdate(String(x.decided_at).slice(0, 10))}</span></td>
+          <td><form action={undoRequest}><Hidden /><input type="hidden" name="request_id" value={x.id} /><ConfirmButton className="btn s" message={'Undo this? The request goes back to waiting' + (x.payment_id ? ' and the queued debit is removed.' : '.')}>Undo</ConfirmButton></form></td></tr>)}</tbody></table></details>}</div>}
 
     <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'draw')}s</h2><DrawTable a={a} c={c} staff actions={drawActions} /></div>
     <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'payments')}</h2><PaymentTable a={a} c={c} staff actions={payActions} /></div>
     <Fold title="Paydown offers" id="offers" sub={(() => { const o = offers.filter((x) => ['offered', 'accepted'].includes(x.status)); return o.length ? `${o.filter((x) => x.status === 'offered').length} waiting on the client, ${o.filter((x) => x.status === 'accepted').length} confirmed` : 'write up a discount agreed with the client'; })()}>
       <div className="sub small">After you agree a paydown with the client (by phone or email), write it here. They see it in their portal and confirm it, choosing how they'll pay. When the money arrives, record it as a paydown on the same draw and click Apply to credit the discount.</div>
-      {offers.filter((x) => x.status !== 'cancelled').length > 0 && <table className="tight" style={{ marginTop: 8 }}><thead><tr><th>Written</th><th>Applies to</th><th className="num">Client pays</th><th className="num">Discount</th><th>Effect</th><th>Pay by</th><th>Status</th><th /></tr></thead><tbody>
-        {offers.filter((x) => x.status !== 'cancelled').map((o) => { const i = a.draws.findIndex((d) => d.id === o.target); return <tr key={o.id}><td>{fdate(o.created_at.slice(0, 10))}</td><td>{i >= 0 ? `Draw #${i + 1}` : 'Whole line, pro rata'}</td>
+      {offers.length > 0 && <table className="tight" style={{ marginTop: 8 }}><thead><tr><th>Written</th><th>Applies to</th><th className="num">Client pays</th><th className="num">Discount</th><th>Effect</th><th>Pay by</th><th>Status</th><th /></tr></thead><tbody>
+        {offers.map((o) => { const i = a.draws.findIndex((d) => d.id === o.target); return <tr key={o.id}><td>{fdate(o.created_at.slice(0, 10))}</td><td>{i >= 0 ? `Draw #${i + 1}` : 'Whole line, pro rata'}</td>
           <td className="num">{money(o.cash_amount)}</td><td className="num">{money(o.discount)}</td><td>{o.effect === 'shorten' ? 'Same payment, finish sooner' : 'Lower payment'}</td><td>{o.pay_by ? fdate(o.pay_by) : ''}</td>
-          <td>{o.status === 'offered' ? <span className="tag">Waiting on client</span> : o.status === 'accepted' ? <><span className="tag ok">Confirmed</span><div className="sub small">{fdate(String(o.accepted_at).slice(0, 10))} · {{ wire: 'wire', ach_push: 'ACH from client', ach_debit: 'debit them' }[o.accept_method]}</div></> : <span className="tag">Applied {fdate(String(o.applied_at).slice(0, 10))}</span>}</td>
+          <td>{o.status === 'offered' ? <span className="tag">Waiting on client</span> : o.status === 'accepted' ? <><span className="tag ok">Confirmed</span><div className="sub small">{fdate(String(o.accepted_at).slice(0, 10))} · {{ wire: 'wire', ach_push: 'ACH from client', ach_debit: 'debit them' }[o.accept_method]}</div></> : o.status === 'cancelled' ? <span className="tag">Withdrawn</span> : <span className="tag">Applied {fdate(String(o.applied_at).slice(0, 10))}</span>}</td>
           <td className="nw">{['offered', 'accepted'].includes(o.status) && <span className="row" style={{ gap: 4 }}>
             <form action={applyOffer}><Hidden /><input type="hidden" name="offer_id" value={o.id} /><ConfirmButton className="btn s p" message="Apply this offer? The discount is credited now (no cash). Record the client's payment as a paydown on the same draw if you haven't.">Apply</ConfirmButton></form>
-            <form action={cancelOffer}><Hidden /><input type="hidden" name="offer_id" value={o.id} /><ConfirmButton className="btn s d" message="Withdraw this offer? The client will no longer see it.">Withdraw</ConfirmButton></form></span>}</td></tr>; })}</tbody></table>}
+            <form action={cancelOffer}><Hidden /><input type="hidden" name="offer_id" value={o.id} /><ConfirmButton className="btn s d" message="Withdraw this offer? The client will no longer see it.">Withdraw</ConfirmButton></form>
+            {o.status === 'accepted' && <form action={undoOffer}><Hidden /><input type="hidden" name="offer_id" value={o.id} /><ConfirmButton className="btn s" message="Undo the client's confirmation? The offer goes back to waiting for them to confirm.">Undo confirm</ConfirmButton></form>}</span>}
+            {['applied', 'cancelled'].includes(o.status) && <form action={undoOffer}><Hidden /><input type="hidden" name="offer_id" value={o.id} /><ConfirmButton className="btn s" message={o.status === 'applied' ? 'Undo applying this offer? The discount credit is removed and balances go back.' : 'Bring this offer back? The client will see it again.'}>Undo</ConfirmButton></form>}</td></tr>; })}</tbody></table>}
       {c.payoff > 0.004 && <form action={createOffer} className="f2" style={{ marginTop: 10 }}><Hidden />
         <div><label>Applies to</label><select name="target">{a.draws.filter((d) => c.perDraw[d.id].remaining > 0.004).map((d) => { const i = a.draws.indexOf(d); return <option key={d.id} value={d.id}>Draw #{i + 1}: {money(c.perDraw[d.id].remaining)} owed, {money(c.perDraw[d.id].finDue)} {T(a, 'finance').toLowerCase()} unpaid</option>; })}
           <option value="prorata">Whole line, pro rata ({money(c.remaining)} owed)</option></select></div>
