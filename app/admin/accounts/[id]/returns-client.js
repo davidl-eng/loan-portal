@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { scenario, combine, meets, maxDiscount, repriceDisc, factorOf, minFactor } from '@/lib/returns.mjs';
 import { factorFromRate } from '@/lib/rates';
 import { money } from '@/lib/fmt';
@@ -13,9 +13,13 @@ export default function ReturnPlanner({ draws, asOf, daily, broker, targets, can
   const [scope, setScope] = useState('line'), [kind, setKind] = useState('payoff'), [discMode, setDiscMode] = useState('pct');
   const [discTxt, setDiscTxt] = useState('0'), [cashTxt, setCashTxt] = useState(''), [effect, setEffect] = useState('lower');
   const [t, setT] = useState(targets);
-  const [rpMode, setRpMode] = useState('factor'), [rpTxt, setRpTxt] = useState(''), [rpDays, setRpDays] = useState('30');
+  // Broker commission: starts at the deal's broker; type your own to see what a commission does (nothing is saved)
+  const [upMode, setUpMode] = useState('pct'), [upTxt, setUpTxt] = useState(broker ? String(+(broker.up * 100).toFixed(3)) : '0'), [trTxt, setTrTxt] = useState(broker ? String(+(broker.tr * 100).toFixed(3)) : '0');
+  const [rpMode, setRpMode] = useState('factor'), [rpTxt, setRpTxt] = useState(''), [rpDays, setRpDays] = useState('30'), [rpFrom, setRpFrom] = useState('funded');
   const fin = mca ? 'discount (factor) amount' : 'finance charge';
-  const sel = scope === 'line' ? open : open.filter((d) => d.id === scope);
+  const sel0 = scope === 'line' ? open : open.filter((d) => d.id === scope), amt0 = sel0.reduce((s, d) => s + d.amount, 0);
+  const sel = sel0.map((d) => { const comm = upMode === 'pct' ? d.amount * num(upTxt) / 100 : amt0 > 0 ? num(upTxt) * d.amount / amt0 : 0;
+    return { ...d, commOurs: comm * (d.commFrac ?? 1), trBear: (num(trTxt) / 100) * (d.commFrac ?? 1) }; });
   const F = sel.reduce((s, d) => s + d.F, 0), R = sel.reduce((s, d) => s + d.R, 0);
   const disc = Math.min(1, discMode === 'pct' ? num(discTxt) / 100 : F > 0 ? num(discTxt) / F : 0);
   const freqDays = daily ? 7 / 5 : 7;
@@ -25,11 +29,12 @@ export default function ReturnPlanner({ draws, asOf, daily, broker, targets, can
     const res = sel.map((d) => scenario(d, { disc: x, cash: cash == null ? null : R > 0 ? cash * d.R / R : 0, effect: cashMode === 'spread' ? 'lower' : effect, asOf, freqDays }));
     return { ...combine(res), parts: res };
   };
-  const base = useMemo(() => combine(sel.map((d) => scenario(d, { disc: 0, cash: 0, effect: 'lower', asOf, freqDays }))), [scope, sel.length]);
+  const base = combine(sel.map((d) => scenario(d, { disc: 0, cash: 0, effect: 'lower', asOf, freqDays })));
   // Re-price: a new factor (or annual rate, turned into a factor over each draw's own term) if paid off within N days
-  const per = daily ? 260 : 52, payBy = new Date(new Date(asOf).getTime() + (num(rpDays) || 0) * 86400000).toISOString().slice(0, 10);
+  const per = daily ? 260 : 52, plusDays = (dt) => new Date(new Date(dt).getTime() + (num(rpDays) || 0) * 86400000).toISOString().slice(0, 10);
+  const payByOf = (d) => { const p = plusDays(rpFrom === 'funded' ? d.date : asOf); return p < asOf ? asOf : p; }; // paid today at the earliest
   const newF = (d) => rpMode === 'factor' ? num(rpTxt) : factorFromRate(num(rpTxt) / 100, d.term, per);
-  const runRp = (fOf) => { const res = sel.map((d) => scenario(d, { disc: repriceDisc(d, fOf(d)), cash: null, asOf, freqDays, payBy })); return { ...combine(res), parts: res }; };
+  const runRp = (fOf) => { const res = sel.map((d) => scenario(d, { disc: repriceDisc(d, fOf(d)), cash: null, asOf, freqDays, payBy: payByOf(d) })); return { ...combine(res), parts: res }; };
   const curF = sel.length === 1 ? factorOf(sel[0]) : null, maxF = Math.max(1, ...sel.map(factorOf));
   const reprice = kind === 'reprice', rpReady = reprice && num(rpTxt) > 0 && sel.every((d) => Number.isFinite(newF(d)) && newF(d) >= 1);
   const now = reprice ? (rpReady ? runRp(newF) : run(0, 'payoff')) : run(disc), best = reprice ? null : maxDiscount((x) => run(x), t);
@@ -49,8 +54,11 @@ export default function ReturnPlanner({ draws, asOf, daily, broker, targets, can
         <input value={rpTxt} onChange={(e) => setRpTxt(e.target.value)} inputMode="decimal" placeholder={rpMode === 'factor' ? '1.17' : '40'} style={{ width: 120 }} />
         <select value={rpMode} onChange={(e) => setRpMode(e.target.value)} style={{ width: 'auto' }}><option value="factor">factor</option><option value="rate">annual rate %</option></select></div>
         <div className="sub small">{curF ? `This draw is at ${curF.toFixed(4)} now. ` : `Draws are at ${sel.map((d) => factorOf(d).toFixed(2)).join(', ')} now. `}Payments already made count toward the new total.</div>
-        <label style={{ marginTop: 6 }}>If paid off within (days)</label><input value={rpDays} onChange={(e) => setRpDays(e.target.value.replace(/\D/g, ''))} inputMode="numeric" style={{ width: 120 }} />
-        <div className="sub small">Payoff due by {payBy}{rpReady ? `: ${money(now.pay)}` : ''}.</div></div>
+        <label style={{ marginTop: 6 }}>If paid off within</label><div className="row" style={{ gap: 6 }}>
+          <input value={rpDays} onChange={(e) => setRpDays(e.target.value.replace(/\D/g, ''))} inputMode="numeric" style={{ width: 80 }} /><span>days of</span>
+          <select value={rpFrom} onChange={(e) => setRpFrom(e.target.value)} style={{ width: 'auto' }}><option value="funded">the funding date</option><option value="today">today</option></select></div>
+        <div className="sub small">{sel.map((d) => { const by = plusDays(rpFrom === 'funded' ? d.date : asOf); return `${sel.length > 1 ? d.label.replace(/ \(.*/, '') + ': ' : ''}${by < asOf ? `window ended ${by}` : `pay by ${by}`}`; }).join(' · ')}{rpReady ? `. Payoff ${money(now.pay)}.` : '.'}
+          {rpFrom === 'funded' && sel.some((d) => plusDays(d.date) < asOf) && <div>A window that has already ended is shown as if paid today, so you can still see what the offer would cost.</div>}</div></div>
       : <div><label>Discount</label><div className="row" style={{ gap: 6 }}>
         <input value={discTxt} onChange={(e) => setDiscTxt(e.target.value)} inputMode="decimal" style={{ width: 120 }} />
         <select value={discMode} onChange={(e) => setDiscMode(e.target.value)} style={{ width: 'auto' }}><option value="pct">% of unpaid {fin}</option><option value="amt">$ off</option></select></div>
@@ -65,8 +73,8 @@ export default function ReturnPlanner({ draws, asOf, daily, broker, targets, can
       <Row l="Still owed afterwards" b={base.future} n={now.future} />
       <Row l={daily ? 'Daily payment' : 'Weekly payment'} b={base.newPmt} n={now.newPmt} />
       <Row l="Payments left" b={base.newLeft} n={now.newLeft} fmt={(x) => String(x)} />
-      <Row l="Our cash out" b={base.out} n={now.out} hint={`Our share of what was funded (net of fees withheld)${commUp ? ` + ${money(commUp)} broker upfront commission` : ''}`} />
-      <Row l="Our cash back" b={base.inn} n={now.inn} hint={`Collected so far + still to come, our share${trail ? `, less ${money(trail)} trailing commission` : ''}${synd ? ', plus servicing fees from syndicators' : ''}`} />
+      <Row l="Our cash out" b={base.out} n={now.out} hint={`Our share of the full amount funded${commUp ? ` + ${money(commUp)} broker upfront commission (out of pocket)` : ''}`} />
+      <Row l="Our cash back" b={base.inn} n={now.inn} hint={`Draw and origination fees kept at funding + collected so far + still to come, our share${trail ? `, less ${money(trail)} trailing commission` : ''}${synd ? ', plus servicing fees from syndicators' : ''}`} />
       <Row l="Profit" b={base.profit} n={now.profit} />
       <Row l="Cash-on-cash multiple" b={base.multiple} n={now.multiple} fmt={mx} />
       <Row l="Annualized return" b={base.annual} n={now.annual} fmt={(x) => pc(x)} hint="Simple: profit ÷ cash out ÷ years from funding to the last payment. An early payoff makes this jump because the money comes back sooner; the multiple shows the dollars" />
@@ -78,7 +86,13 @@ export default function ReturnPlanner({ draws, asOf, daily, broker, targets, can
       : best == null ? 'Even with no discount this deal doesn\'t meet it.' : <>The most you can give and still meet it is <b>{pc(best)} of the unpaid {fin} ({money(best * F)})</b>.{' '}
         <button type="button" className="btn s" onClick={() => { setDiscMode('pct'); setDiscTxt((Math.floor(best * 1000) / 10).toFixed(1)); }}>Use it</button></>}
     </div>
-    {broker && <div className="sub small" style={{ marginTop: 6 }}>Broker {broker.name}: {pc(broker.up, 2)} upfront on each draw, {pc(broker.tr, 2)} of everything collected. A discount lowers what's collected, so it lowers trailing commission too; the upfront is already paid.</div>}
+    <div className="f2" style={{ marginTop: 12 }}>
+      <div><label>Broker upfront commission</label><div className="row" style={{ gap: 6 }}><input value={upTxt} onChange={(e) => setUpTxt(e.target.value)} inputMode="decimal" style={{ width: 120 }} />
+        <select value={upMode} onChange={(e) => setUpMode(e.target.value)} style={{ width: 'auto' }}><option value="pct">% of each draw</option><option value="amt">$ total</option></select></div>
+        <div className="sub small">{broker ? `This deal's broker: ${broker.name}, ${pc(broker.up, 2)} upfront.` : 'No broker on this deal. Type a commission to see its effect, or add the broker under Broker & syndication.'} Counted as cash out of pocket.{synd ? ' Syndicators who share commissions carry their part.' : ''}</div></div>
+      <div><label>Broker trailing commission % of collections</label><input value={trTxt} onChange={(e) => setTrTxt(e.target.value)} inputMode="decimal" style={{ width: 120 }} />
+        <div className="sub small">A discount lowers what's collected, so it lowers trailing commission too.</div></div>
+    </div>
     <form action={save} className="row" style={{ gap: 8, alignItems: 'end', marginTop: 12 }}><input type="hidden" name="account_id" value={accountId} />
       <div><label>Minimum multiple</label><input name="min_multiple" value={t.minMultiple} onChange={(e) => setT({ ...t, minMultiple: num(e.target.value) })} inputMode="decimal" style={{ width: 100 }} /></div>
       <div><label>Minimum annualized %</label><input name="min_annual" value={+(t.minAnnual * 100).toFixed(2)} onChange={(e) => setT({ ...t, minAnnual: num(e.target.value) / 100 })} inputMode="decimal" style={{ width: 100 }} /></div>
