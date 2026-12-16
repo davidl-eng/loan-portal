@@ -3,7 +3,7 @@ import Header from '@/app/header';
 import { whoami } from '@/lib/supabase/server';
 import { loadOne } from '@/lib/data';
 import CustomerView from '@/app/customer-view';
-import { requestDraw, requestPaydown, requestPayment } from './actions';
+import { requestDraw, requestPaydown, requestPayment, acceptOffer } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +17,6 @@ export default async function Portal({ searchParams }) {
   const { data: ps } = await sb.from('portal_settings').select('pay_instructions').eq('id', 1).maybeSingle();
   return (<>
     <Header who={user.email} />
-    <main><CustomerView a={r.a} c={r.c} requests={r.requests} q={q} actions={{ requestDraw, requestPaydown, requestPayment }} instructions={ps?.pay_instructions || ''} /></main>
+    <main><CustomerView a={r.a} c={r.c} requests={r.requests} offers={r.offers} q={q} actions={{ requestDraw, requestPaydown, requestPayment, acceptOffer }} instructions={ps?.pay_instructions || ''} /></main>
   </>);
 }

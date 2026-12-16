@@ -4,10 +4,12 @@ import { Kpi, DrawTable, PaymentTable, DrawLedger } from '@/app/components';
 import PaydownCalc from '@/app/paydown-calc';
 import { Money } from '@/app/inputs';
 import PayRequest from '@/app/pay-request';
+import OfferCard from '@/app/offer-card';
 
 // The customer's screen. Staff previews pass no actions, so nothing can be sent from a preview.
-export default function CustomerView({ a, c, requests = [], q = {}, actions, instructions }) {
-  const paid = c.prinPaid + c.intPaid + c.feesPaid;
+export default function CustomerView({ a, c, requests = [], offers = [], q = {}, actions, instructions }) {
+  const disc = a.payments.filter((p) => p.method === 'Discount' && p.status === 'cleared').reduce((t, p) => t + p.amount, 0);
+  const paid = c.prinPaid + c.intPaid + c.feesPaid - disc;   // discounts aren't money paid
   const open = requests.filter((x) => x.status === 'pending');
   return (<>
     <h1>{a.name}</h1><div className="sub">Account {a.dealId}</div>
@@ -18,8 +20,8 @@ export default function CustomerView({ a, c, requests = [], q = {}, actions, ins
       <Kpi l={T(a, 'next')} v={c.nextDate ? money(c.nextAmt) : '—'} s={c.nextDate ? fdate(c.nextDate) : ''} />
       <Kpi l={T(a, 'paidToDate')} v={money(paid)} />
     </div>
-    {c.pastDue > 0.004 && <div className="err card" style={{ marginTop: 12 }}>{T(a, 'pastDue')}: {money(c.pastDue)}. Please contact us.</div>}
-    {c.payoff > 0.004 && <PayRequest action={actions?.requestPayment} next={c.nextAmt} nextDate={c.nextDate ? fdate(c.nextDate) : ''} pastDue={c.pastDue} payoff={c.payoff} today={todayNY()}
+    {offers.filter((o) => ['offered', 'accepted'].includes(o.status)).map((o) => <OfferCard key={o.id} o={o} a={a} c={c} action={actions?.acceptOffer} />)}
+    {c.payoff > 0.004 && <PayRequest action={actions?.requestPayment} next={c.nextAmt} nextDate={c.nextDate ? fdate(c.nextDate) : ''} pastDue={0} payoff={c.payoff} today={todayNY()}
       draws={a.draws.filter((d) => c.perDraw[d.id].remaining > 0.004).map((d) => ({ id: d.id, owed: c.perDraw[d.id].payoff }))} instructions={instructions} word={T(a, 'payment').toLowerCase()}
       disabled={!actions || a.status === 'closed'} pending={requests.filter((x) => x.kind === 'payment' && x.status === 'pending')} />}
     <div className="card" style={{ marginTop: 16 }}><h2>My draws</h2><DrawTable a={a} c={c} /></div>

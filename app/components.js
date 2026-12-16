@@ -57,14 +57,14 @@ export function PaymentTable({ a, c, staff, actions }) {
     </tr></thead><tbody>
       {rows.map((p) => { const s = split(c, p.id); return (
         <tr key={p.id}>
-          <td>{fdate(p.date)}</td><td>{p.kind === 'paydown' ? T(a, 'paydown') : T(a, 'payment')} · {p.method}</td><td className="num">{money(p.amount)}</td>
+          <td>{fdate(p.date)}</td><td>{p.method === 'Discount' ? 'Discount credit (no cash)' : `${p.kind === 'paydown' ? T(a, 'paydown') : T(a, 'payment')} · ${p.method}`}</td><td className="num">{money(p.amount)}</td>
           <td className="num">{p.status === 'returned' ? '—' : money(s.prin)}</td><td className="num">{p.status === 'returned' ? '—' : money(s.int)}</td>
           <td className="num">{p.status === 'returned' ? '—' : money(s.fee)}</td>
           <td>{p.status === 'returned' ? '' : <Applied a={a} al={c.alloc[p.id] || []} />}</td>
           <td><StatusTag s={p.status} />{p.retCode && <span className="small sub"> {p.retCode}</span>}</td>
           {staff && <td className="small">{p.ref || p.trace || ''}</td>}{staff && <td className="nw">{actions?.(p)}</td>}
         </tr>); })}
-    </tbody>{(() => { const ok = rows.filter((p) => p.status !== 'returned'), sp = ok.map((p) => split(c, p.id)), sum = (f) => sp.reduce((t, x) => t + f(x), 0), ret = rows.length - ok.length;
+    </tbody>{(() => { const ok = rows.filter((p) => p.status !== 'returned' && p.method !== 'Discount'), sp = ok.map((p) => split(c, p.id)), sum = (f) => sp.reduce((t, x) => t + f(x), 0), ret = rows.length - ok.length;
       return <tfoot><tr style={{ fontWeight: 600, borderTop: '2px solid var(--line)' }}><td>Total</td><td className="small sub">{ok.length} {ok.length === 1 ? 'payment' : 'payments'}{ret ? `, ${ret} returned not counted` : ''}</td>
         <td className="num">{money(ok.reduce((t, p) => t + p.amount, 0))}</td><td className="num">{money(sum((x) => x.prin))}</td><td className="num">{money(sum((x) => x.int))}</td><td className="num">{money(sum((x) => x.fee))}</td>
         <td /><td className="small sub">{ok.some((p) => p.status === 'pending') ? 'incl. pending' : ''}</td>{staff && <td />}{staff && <td />}</tr></tfoot>; })()}</table></div>
@@ -97,7 +97,7 @@ export function DrawLedger({ a, c }) {
     return <div key={d.id} style={{ marginTop: i ? 16 : 0 }}><b>{T(a, 'draw')} #{i + 1}</b> <span className="sub small">{fdate(d.date)} · {money(d.amount)} · {T(a, 'totalRepay').toLowerCase()} {money(pd.total)}</span>
       {rows.length ? <div style={{ overflowX: 'auto' }}><table className="tight" style={{ marginTop: 4 }}><thead><tr><th>Date</th><th>Type</th><th className="num">{T(a, 'principal')} applied</th><th className="num">{T(a, 'finance')} applied</th>
         <th className="num">{T(a, 'principal')} left</th><th className="num">{a.mode === 'mca' ? 'RTR' : 'Full balance'} left</th><th /></tr></thead><tbody>
-        {rows.map(({ p, pp, ii, out, rtr }) => <tr key={p.id}><td>{fdate(p.date)}</td><td>{p.kind === 'paydown' ? T(a, 'paydown') : T(a, 'payment')}</td><td className="num">{money(pp)}</td><td className="num">{money(ii)}</td>
+        {rows.map(({ p, pp, ii, out, rtr }) => <tr key={p.id}><td>{fdate(p.date)}</td><td>{p.method === 'Discount' ? 'Discount credit' : p.kind === 'paydown' ? T(a, 'paydown') : T(a, 'payment')}</td><td className="num">{money(pp)}</td><td className="num">{money(ii)}</td>
           <td className="num">{money(out)}</td><td className="num">{money(rtr)}</td><td>{p.status === 'pending' ? <StatusTag s="pending" /> : ''}</td></tr>)}</tbody>
         <tfoot><tr style={{ fontWeight: 600 }}><td>Total</td><td /><td className="num">{money(prin)}</td><td className="num">{money(int)}</td><td /><td /><td /></tr></tfoot></table></div>
         : <div className="sub small">No {T(a, 'payments').toLowerCase()} applied yet.</div>}</div>;

@@ -56,3 +56,24 @@ test('daily debits: business days only, skipping bank holidays, rate / 260', () 
   assert.ok([...fedHolidays(2027)].map(n2d2).includes('2027-07-05')); // July 4 on Sunday -> Monday
   assert.equal(d2n2('2027-01-01') > 0, true);
 });
+
+test('a discount credit lowers the finance charge only, never principal or availability', () => {
+  const a = harbor(), before = compute(a, '2026-12-10');
+  a.payments.push({ id: 'disc', date: '2026-12-08', amount: 1000, status: 'cleared', method: 'Discount', kind: 'paydown', target: 'd2', effect: 'discount' });
+  const c = compute(a, '2026-12-10');
+  assert.equal(c.outstanding, before.outstanding); assert.equal(c.available, before.available);
+  assert.equal(r2(before.payoff - c.payoff), 1000);
+  assert.ok(c.perDraw.d2.curPmt < before.perDraw.d2.curPmt);
+  assert.equal(c.perDraw.d1.curPmt, before.perDraw.d1.curPmt);
+});
+
+test('cash paydown plus discount on the same day pays a draw off in full, whichever was recorded first', () => {
+  for (const order of [0, 1]) {
+    const a = harbor(), before = compute(a, '2026-12-10'), owed = before.perDraw.d1.rtrAt('2026-12-09'), disc = 2000;   // a paydown covers what's scheduled after its date
+    const cash = { id: 'zcash', date: '2026-12-09', amount: r2(owed - disc), status: 'cleared', method: 'Wire', kind: 'paydown', target: 'd1', effect: 'reamortize' };
+    const dc = { id: 'adisc', date: '2026-12-09', amount: disc, status: 'cleared', method: 'Discount', kind: 'paydown', target: 'd1', effect: 'discount' };
+    a.payments.push(...(order ? [cash, dc] : [dc, cash]));
+    const c = compute(a, '2026-12-10');
+    assert.ok(c.perDraw.d1.rtrAt('2026-12-09') < 0.02, `left ${c.perDraw.d1.rtrAt('2026-12-09')}`);
+  }
+});

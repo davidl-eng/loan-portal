@@ -5,7 +5,7 @@ import { money } from '@/lib/fmt';
 
 // Customer: tell us about a payment (wire, ACH they send, or ask us to debit them). Staff previews pass no action.
 export default function PayRequest({ action, next, nextDate, pastDue, payoff, draws, instructions, today, word, disabled, pending }) {
-  const [method, setMethod] = useState('ach_debit'), [purpose, setPurpose] = useState(pastDue > 0.004 ? 'pastdue' : 'scheduled');
+  const [method, setMethod] = useState('ach_debit'), [purpose, setPurpose] = useState('scheduled');
   const amt = purpose === 'pastdue' ? pastDue : purpose === 'payoff' ? payoff : purpose === 'scheduled' ? next : null;
   const M = [['ach_debit', 'Debit my bank account by ACH'], ['ach_push', "I'll send an ACH payment"], ['wire', "I'll send a wire"]];
   return (<form action={action} className="card" style={{ marginTop: 16, maxWidth: 620 }}>

@@ -165,8 +165,9 @@ export async function decideRequest(fd) {
   let paymentId = null;
   if (status === 'approved' && req.kind === 'payment' && req.method === 'ach_debit') {
     const extra = ['paydown', 'payoff'].includes(req.purpose), date = req.pay_date && req.pay_date > todayNY() ? req.pay_date : todayNY();
+    const { data: off } = await sb.from('offers').select('effect').eq('account_id', id).eq('status', 'accepted').eq('target', req.target || 'prorata').eq('cash_amount', req.amount).limit(1).maybeSingle();
     const { data: p, error } = await sb.from('payments').insert({ account_id: id, pay_date: date, amount: Number(req.amount), status: 'pending', kind: extra ? 'paydown' : 'regular', method: 'ACH',
-      target: extra ? req.target || 'prorata' : null, effect: extra ? 'reamortize' : null, ref: 'Customer request' }).select('id').single();
+      target: extra ? req.target || 'prorata' : null, effect: extra ? off?.effect || 'reamortize' : null, ref: off ? 'Paydown offer' : 'Customer request' }).select('id').single();
     if (error) back(id, { err: error.message });
     paymentId = p.id;
   }
@@ -258,4 +259,43 @@ export async function saveReturnTargets(fd) {
   if (!(mm >= 1 && mm < 10) || !(ma >= 0 && ma < 20)) back(id, { err: 'Minimum multiple must be 1 or more; annualized return 0% or more.' });
   const { error } = await w.sb.from('return_targets').update({ min_multiple: mm, min_annual: ma, updated_at: new Date().toISOString(), updated_by: w.user.email }).eq('id', 1);
   back(id, error ? { err: error.message } : { ok: 'Minimum return saved.' });
+}
+
+// ---------- paydown offers agreed with the client ----------
+export async function createOffer(fd) {
+  const { sb, user, profile } = await staffOnly(); const id = fd.get('account_id');
+  if (!['owner', 'accounting', 'underwriting', 'servicing'].includes(profile.role)) back(id, { err: 'Not allowed' });
+  const cash = n(fd.get('cash')), disc = n(fd.get('discount') || 0), payBy = String(fd.get('pay_by') || '') || null;
+  if (!(cash > 0) || !(disc >= 0) || (payBy && !isDate(payBy))) back(id, { err: 'Enter what the client pays (and the discount, if any).' });
+  const cur = await loadOne(sb, id); const target = String(fd.get('target') || 'prorata');
+  if (target !== 'prorata' && !cur.a.draws.some((d) => d.id === target)) back(id, { err: 'Pick a draw' });
+  const owed = target === 'prorata' ? cur.c.remaining : cur.c.perDraw[target].remaining, fin = target === 'prorata' ? cur.a.draws.reduce((t, d) => t + cur.c.perDraw[d.id].finDue, 0) : cur.c.perDraw[target].finDue;
+  if (disc > fin + 0.01) back(id, { err: `The discount can't be more than the unpaid finance charge (${fin.toFixed(2)}).` });
+  if (cash + disc > owed + 0.01) back(id, { err: `Payment plus discount is more than what's owed (${owed.toFixed(2)}).` });
+  const { error } = await sb.from('offers').insert({ account_id: id, target, cash_amount: cash, discount: disc, effect: fd.get('effect') === 'shorten' ? 'shorten' : 'reamortize', pay_by: payBy,
+    note: String(fd.get('note') || '').slice(0, 500) || null, created_by: user.email });
+  back(id, error ? { err: error.message } : { ok: 'Offer saved. The client sees it in their portal and can confirm it.' });
+}
+export async function cancelOffer(fd) {
+  const { sb } = await staffOnly(); const id = fd.get('account_id');
+  const { error } = await sb.from('offers').update({ status: 'cancelled' }).eq('id', fd.get('offer_id')).eq('account_id', id).in('status', ['offered', 'accepted']);
+  back(id, error ? { err: error.message } : { ok: 'Offer withdrawn.' });
+}
+// Once the client's money has arrived: post the discount as a credit (no cash) on the agreed draw, applied the agreed way.
+export async function applyOffer(fd) {
+  const { sb } = await staffOnly(); const id = fd.get('account_id');
+  const { data: o } = await sb.from('offers').select('*').eq('id', fd.get('offer_id')).eq('account_id', id).in('status', ['offered', 'accepted']).maybeSingle();
+  if (!o) back(id, { err: 'That offer was already applied or withdrawn.' });
+  let pid = null;
+  if (Number(o.discount) > 0) {
+    // dated the same day as the client's paydown if it's already recorded, so the discount comes off first
+    const { data: cashP } = await sb.from('payments').select('pay_date').eq('account_id', id).eq('kind', 'paydown').neq('method', 'Discount').neq('status', 'returned').eq('amount', o.cash_amount).order('pay_date', { ascending: false }).limit(1).maybeSingle();
+    const dd = cashP?.pay_date || todayNY();
+    const { data: p, error } = await sb.from('payments').insert({ account_id: id, pay_date: dd, amount: Number(o.discount), status: 'cleared', clear_date: dd, kind: 'paydown', method: 'Discount',
+      target: o.target, effect: 'discount', ref: 'Paydown offer', note: 'Agreed discount' }).select('id').single();
+    if (error) back(id, { err: error.message });
+    pid = p.id;
+  }
+  const { error } = await sb.from('offers').update({ status: 'applied', applied_at: new Date().toISOString(), discount_payment_id: pid }).eq('id', o.id);
+  back(id, error ? { err: error.message } : { ok: `Offer applied${pid ? `: ${Number(o.discount).toFixed(2)} discount credited` : ''}. Make sure the client's payment is recorded as a paydown on the same draw.` });
 }

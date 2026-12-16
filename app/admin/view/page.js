@@ -17,6 +17,6 @@ export default async function ViewAsCustomer({ searchParams }) {
       <select name="id" defaultValue={id || ''} style={{ width: 'auto' }}>{(accounts || []).map((a) => <option key={a.id} value={a.id}>{a.deal_id} · {a.name}</option>)}</select>
       <button className="btn s">Show</button><span className="sub">Preview only: buttons here don't send anything.</span>
     </form>
-    {r ? <CustomerView a={r.a} c={r.c} requests={r.requests} /> : <div className="empty">No accounts yet.</div>}
+    {r ? <CustomerView a={r.a} c={r.c} requests={r.requests} offers={r.offers} /> : <div className="empty">No accounts yet.</div>}
   </>);
 }
