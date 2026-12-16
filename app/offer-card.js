@@ -4,11 +4,13 @@ import { T } from '@/lib/engine.mjs';
 import { money, fdate } from '@/lib/fmt';
 
 // The client's view of a paydown offer we agreed with them, and their confirmation.
-export default function OfferCard({ o, a, c, action }) {
+// Gets plain numbers only: a client component can't be handed the engine's results (they hold functions).
+export default function OfferCard({ o, mode, drawIds, owed: owedBy, owedAll, action }) {
+  const a = { mode };
   const [how, setHow] = useState('ach_debit');
-  const i = a.draws.findIndex((d) => d.id === o.target), where = i >= 0 ? `Draw #${i + 1}` : 'all your draws, pro rata';
+  const i = drawIds.indexOf(o.target), where = i >= 0 ? `Draw #${i + 1}` : 'all your draws, pro rata';
   const cash = Number(o.cash_amount), disc = Number(o.discount), word = T(a, 'payment').toLowerCase();
-  const owed = i >= 0 ? c.perDraw[o.target]?.remaining : c.remaining;
+  const owed = i >= 0 ? owedBy[o.target] : owedAll;
   const payoff = owed != null && cash + disc >= owed - 0.01;
   return (<div className="card" style={{ marginTop: 16, borderColor: '#9db4f0', background: '#f3f6fd' }}>
     <h2>{o.status === 'accepted' ? 'Your confirmed paydown' : 'Your paydown offer'}</h2>

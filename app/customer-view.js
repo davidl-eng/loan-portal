@@ -20,7 +20,7 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
       <Kpi l={T(a, 'next')} v={c.nextDate ? money(c.nextAmt) : '—'} s={c.nextDate ? fdate(c.nextDate) : ''} />
       <Kpi l={T(a, 'paidToDate')} v={money(paid)} />
     </div>
-    {offers.filter((o) => ['offered', 'accepted'].includes(o.status)).map((o) => <OfferCard key={o.id} o={o} a={a} c={c} action={actions?.acceptOffer} />)}
+    {offers.filter((o) => ['offered', 'accepted'].includes(o.status)).map((o) => <OfferCard key={o.id} o={o} mode={a.mode} drawIds={a.draws.map((d) => d.id)} owed={Object.fromEntries(a.draws.map((d) => [d.id, c.perDraw[d.id].remaining]))} owedAll={c.remaining} action={actions?.acceptOffer} />)}
     {c.payoff > 0.004 && <PayRequest action={actions?.requestPayment} next={c.nextAmt} nextDate={c.nextDate ? fdate(c.nextDate) : ''} pastDue={0} payoff={c.payoff} today={todayNY()}
       draws={a.draws.filter((d) => c.perDraw[d.id].remaining > 0.004).map((d) => ({ id: d.id, owed: c.perDraw[d.id].payoff }))} instructions={instructions} word={T(a, 'payment').toLowerCase()}
       disabled={!actions || a.status === 'closed'} pending={requests.filter((x) => x.kind === 'payment' && x.status === 'pending')} />}
