@@ -23,3 +23,17 @@ test('fillable form pairs: checkbox entity type, owner section', () => {
     { label: 'Full Name', value: 'Jo Owner', owner: 1 }]);
   assert.equal(r.fields.legal_name, 'Acme Co'); assert.equal(r.fields.entity_type, 'S Corp'); assert.equal(r.owners[0].name, 'Jo Owner'); assert.ok(!JSON.stringify(r).includes('3333'));
 });
+
+test('wrapped values, empty owner 2, suite and address date ranges (layout like a real application)', async () => {
+  const fs = await import('fs'); const src = fs.readFileSync(new URL('../lib/pdftext.js', import.meta.url), 'utf8');
+  const mergeWrap = new Function('return ' + src.slice(src.indexOf('function mergeWrap'), src.indexOf('export async function pdfLines')).trim())();
+  const row = (y, ...items) => ({ y, items: items.map(([x, s]) => ({ x, y, w: s.length * 5, s })) });
+  const rows = [row(620, [77, 'Legal Company Name: SAMPLE DIVERSIFIED'], [340, 'DBA Name:']), row(608, [77, 'HOLDINGS LLC']),
+    row(540, [77, 'Business Address: 6/2003-2/2026 100 COUNTY'], [340, 'Apt / Suite / Floor:']), row(528, [77, 'RD'])];
+  for (let i = 1; i < rows.length; i++) mergeWrap(rows[i - 1], rows[i]);
+  const lines = rows.filter((r) => r.items.length).map((r) => r.items.map((t) => t.s).join('   '));
+  lines.push('Owner 1 Information', 'Full Name: Pat Sample   Ownership Percent: 100%', 'Owner 2 Information', 'Full Name:   Ownership Percent: ', 'Home Address:   Apt / Suite / Floor: ');
+  const r = mapApplication(pairsFromLines(lines));
+  assert.equal(r.fields.legal_name, 'SAMPLE DIVERSIFIED HOLDINGS LLC'); assert.equal(r.fields.dba, undefined);
+  assert.equal(r.fields.address, '100 COUNTY RD'); assert.equal(r.owners.length, 1); assert.equal(r.owners[0].ownership, 100);
+});
