@@ -64,6 +64,10 @@ export default async function SyndicationCard({ sb, r, canEdit }) {
           <td className="num">{money(L.totals.withdrawals)}</td><td className="num"><b>{money(L.totals.balance)}</b></td></tr>)}
         <tr className="tot"><td>{lender}</td><td className="num">{pc(drawn > 0 ? z(1 - sum('funded') / drawn) : 1)}</td><td className="num">{money(z(drawn - sum('funded')))}</td><td className="num">{money(z(rtr - sum('payback')))}</td>
           <td /><td className="num">{money(sum('fee'))}<div className="sub small">earned by us</div></td><td className="num">{money(z(collectedAll - sum('gross')))}</td><td /><td /></tr>
+        <tr className="tot"><td><b>All syndicators ({inv.length})</b></td><td className="num"><b>{pc(drawn > 0 ? sum('funded') / drawn : 0)}</b></td><td className="num"><b>{money(sum('funded'))}</b></td><td className="num"><b>{money(sum('payback'))}</b></td>
+          <td /><td className="num"><b>{money(sum('fee'))}</b></td><td className="num"><b>{money(sum('gross'))}</b></td><td className="num"><b>{money(sum('withdrawals'))}</b></td><td className="num"><b>{money(sum('balance'))}</b></td></tr>
+        <tr className="tot"><td><b>Deal total</b></td><td className="num"><b>100%</b></td><td className="num"><b>{money(drawn)}</b></td><td className="num"><b>{money(rtr)}</b></td>
+          <td /><td /><td className="num"><b>{money(collectedAll)}</b></td><td /><td /></tr>
       </tbody></table><div className="sub small" style={{ marginTop: 6 }}>Payback is each investor&apos;s share of the full repayment. Collected is their share of cleared collections; balance is what they&apos;ve earned after fees and trailing commission, less what&apos;s been paid out. Click a name for their draw-by-draw ledger.</div></div>}
 
     {canEdit && (synds || []).length > 0 && <details style={{ marginTop: 8 }}><summary className="small">Manage shares{(parts || []).length ? ` (${parts.length})` : ''}</summary>
