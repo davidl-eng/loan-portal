@@ -121,3 +121,12 @@ test('payout by deal: period net per deal', () => {
   const r = payoutByDeal(now, before, 'S');
   assert.equal(r.length, 1); assert.equal(r[0].dealId, 'LOC-1'); assert.equal(r[0].net, 90);
 });
+
+test('broker paid on the line amount: once, with the first draw', () => {
+  const a = { id: 'acc', dealId: 'LOC-9', name: 'X', limit: 300000, payments: [], draws: [{ id: 'd2', date: '2026-11-10', amount: 100000 }, { id: 'd1', date: '2026-11-09', amount: 30000 }],
+    brokers: [{ id: 'r', brokerId: 'O', drawId: null, up: 0.01, tr: null, onLimit: true }] };
+  const c = { perDraw: { d1: { total: 0, remaining: 0 }, d2: { total: 0, remaining: 0 } }, alloc: {} };
+  const { draws } = syndicationRows([{ a, c }], [], [], [{ id: 'O', upfront_pct: 0 }]);
+  const by = Object.fromEntries(draws.map((x) => [x.d.id, x.comm]));
+  assert.equal(by.d1, 3000); assert.equal(by.d2, 0);
+});

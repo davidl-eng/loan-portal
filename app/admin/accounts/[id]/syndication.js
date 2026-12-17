@@ -38,7 +38,7 @@ export default async function SyndicationCard({ sb, r, canEdit }) {
       : <div style={{ overflowX: 'auto' }}><table className="tight"><thead><tr><th>Broker</th><th>Paid on</th><th className="num">Upfront</th><th className="num">Trailing</th><th className="num">Upfront commission</th><th className="num">Trailing earned</th><th /></tr></thead><tbody>
         {brokerRows.map((x) => <tr key={x.id}>
           <td><Link href={`/admin/syndication?tab=brokers&broker=${x.brokerId}`}>{B[x.brokerId]?.name || 'Unknown broker'}</Link></td>
-          <td>{x.drawId ? drawLabel(x.drawId) : 'Whole line'}</td>
+          <td>{x.drawId ? drawLabel(x.drawId) : x.onLimit ? `Line amount (${money(a.limit)}), with the first draw` : 'Whole line (each draw)'}</td>
           <td className="num">{pc(x.up)}</td><td className="num">{pc(x.tr)}</td><td className="num">{money(x.comm)}</td><td className="num">{money(x.trailing)}</td>
           <td>{canEdit && <form action={removeDealBroker}><H /><input type="hidden" name="deal_broker_id" value={x.id} /><ConfirmButton className="btn s d" message={`Remove ${B[x.brokerId]?.name || 'this broker'} from ${x.drawId ? 'this draw' : 'this deal'}? Their commission stops counting from now on.`}>Remove</ConfirmButton></form>}</td></tr>)}
       </tbody></table></div>}
@@ -46,6 +46,7 @@ export default async function SyndicationCard({ sb, r, canEdit }) {
       <form action={addDealBroker} className="row" style={{ gap: 8, alignItems: 'end', marginTop: 8, flexWrap: 'wrap' }}><H />
         <div><label>Broker</label><select name="broker_id" required style={{ width: 'auto' }}>{brokers.filter((b) => b.active !== false).map((b) => <option key={b.id} value={b.id}>{b.name} ({pc(b.upfront_pct)} upfront, {pc(b.trailing_pct)} trailing)</option>)}</select></div>
         <div><label>Paid on</label><select name="draw_id" style={{ width: 'auto' }}><option value="">Whole line (every draw, incl. future)</option>{a.draws.map((d, i) => <option key={d.id} value={d.id}>Draw #{i + 1} only · {fdate(d.date)} · {money(d.amount)}</option>)}</select></div>
+        <div><label>Upfront commission on</label><select name="basis" style={{ width: 'auto' }}><option value="draws">Each draw funded</option><option value="limit">Total line amount ({money(a.limit)}), once</option></select></div>
         <div><label>Upfront %</label><Pct name="upfront" placeholder="standard" /></div>
         <div><label>Trailing %</label><Pct name="trailing" placeholder="standard" /></div>
         <button className="btn">Add</button></form>

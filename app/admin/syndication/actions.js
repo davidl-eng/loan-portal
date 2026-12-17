@@ -66,7 +66,7 @@ export async function addDealBroker(fd) {
   const { sb } = await syndOnly();
   const id = fd.get('account_id'), bid = fd.get('broker_id') || null, drawId = fd.get('draw_id') || null;
   const o = (k) => (String(fd.get(k) || '').trim() === '' ? null : pct(fd.get(k)));
-  const row = { account_id: id, broker_id: bid, draw_id: drawId, upfront_pct: o('upfront'), trailing_pct: o('trailing') };
+  const row = { account_id: id, broker_id: bid, draw_id: drawId, upfront_pct: o('upfront'), trailing_pct: o('trailing'), on_limit: !drawId && fd.get('basis') === 'limit' };
   if (!bid) toDeal(id, { err: 'Pick a broker' });
   if ([row.upfront_pct, row.trailing_pct].some((v) => v != null && !(v >= 0 && v < 1))) toDeal(id, { err: 'Commission rates must be between 0% and 100%' });
   const r = await sb.from('deal_brokers').insert(row);
