@@ -73,3 +73,30 @@ test('journal GL lines balance', () => {
   const dr = L.reduce((s, l) => s + l[7], 0), cr = L.reduce((s, l) => s + l[8], 0);
   assert.ok(Math.abs(dr - cr) < 0.01, `${dr} vs ${cr}`);
 });
+
+const bal = (L) => { const dr = L.reduce((s, l) => s + l[7], 0), cr = L.reduce((s, l) => s + l[8], 0); return Math.abs(dr - cr) < 0.01; };
+
+test('a payment that cleared and later bounced keeps its entry and gets an offsetting one on the return date', () => {
+  const a = acct(); a.payments = [a.payments[0]]; const p = a.payments[0];
+  Object.assign(p, { status: 'returned', clearDate: p.date, retDate: '2026-12-02', retCode: 'R01' });
+  const rows = journalRows([{ a, c: compute(a, '2026-12-15') }]).filter((r) => r.ref === (p.ref || p.trace || '') && ['Payment', 'Return'].includes(r.type));
+  const pay = rows.find((r) => r.type === 'Payment'), ret = rows.find((r) => r.type === 'Return');
+  assert.equal(pay.date, p.date); assert.equal(pay.cashIn, p.amount);
+  assert.equal(ret.date, '2026-12-02'); assert.equal(ret.cashIn, -p.amount);
+  assert.ok(pay.prin < 0 && Math.abs(pay.prin + ret.prin) < 0.005 && Math.abs(pay.fin + ret.fin) < 0.005);
+  assert.ok(bal(glLines(rows)));
+  const cash = glLines(rows).filter((l) => l[5] === '1000'); assert.equal(cash.length, 2);
+  assert.ok(Math.abs(cash.reduce((s, l) => s + l[7] - l[8], 0)) < 0.005, 'cash nets to zero');
+});
+
+test('a reversed payment and its correction post on the correction date', () => {
+  const a = acct(); const p = a.payments[0];
+  Object.assign(p, { status: 'reversed', clearDate: p.date, reversedOn: '2026-12-10', reversedReason: 'Wrong amount' });
+  a.payments.push({ ...p, id: 'fix', status: 'cleared', amount: p.amount - 10, postedOn: '2026-12-10', corrects: p.id, reversedOn: undefined });
+  const c = compute(a, '2026-12-15');
+  assert.equal(c.alloc[p.id], undefined, 'the reversed payment is not applied');
+  const rows = journalRows([{ a, c }]);
+  assert.ok(rows.find((r) => r.type === 'Reversal' && r.date === '2026-12-10' && r.cashIn === -p.amount));
+  assert.ok(rows.find((r) => r.type === 'Payment' && r.date === '2026-12-10' && r.memo.includes('correction')));
+  assert.ok(bal(glLines(rows)));
+});

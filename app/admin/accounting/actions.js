@@ -279,3 +279,20 @@ export async function sendJobNow(fd) {
   let r; try { r = await JOBS[job](sb, todayNY(), s); } catch (e) { go('settings', { err: errMsg(e) }); }
   go('settings', { ok: `${job === 'sameday' ? 'Same-day reminder' : 'Daily cash report'}: ${r}` });
 }
+
+// Month close. Closing moves the date forward (owner or accounting); moving it back reopens, which the database lets
+// only an owner do. Months are closed whole, and never the current month.
+export async function setBooksClose(fd) {
+  const { sb } = await acctOnly();
+  const raw = String(fd.get('through') || ''), through = raw === 'none' ? null : raw;
+  if (through !== null) {
+    if (!isDate(through)) go('settings', { err: 'Pick a month to close' });
+    const d = new Date(through + 'T12:00:00Z'), next = new Date(d); next.setUTCDate(d.getUTCDate() + 1);
+    if (next.getUTCDate() !== 1) go('settings', { err: 'Books close at the end of a month' });
+    if (through >= todayNY()) go('settings', { err: 'Only a month that has ended can be closed' });
+  }
+  const note = String(fd.get('note') || '').trim() || null;
+  const { error } = await sb.from('book_closes').insert({ closed_through: through, note });
+  if (error) go('settings', { err: error.message });
+  go('settings', { ok: through ? `Books closed through ${through}.` : 'All months reopened.' });
+}

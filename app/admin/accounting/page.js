@@ -8,7 +8,7 @@ import { compute } from '@/lib/engine.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import { abaOk, dailyData, journalRows, glLines, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
 import { syndicationRows, partnerGl } from '@/lib/syndication.mjs';
-import { saveAchSettings, savePortalSettings, saveJobSettings, sendJobNow, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch, clearNow } from './actions';
+import { setBooksClose, saveAchSettings, savePortalSettings, saveJobSettings, sendJobNow, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch, clearNow } from './actions';
 import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch } from './client';
 import { ConfirmButton } from '@/app/inputs';
 
@@ -34,7 +34,7 @@ export default async function Accounting({ searchParams }) {
   if (tab === 'bank') body = await Bank({ sb, q, list });
   if (tab === 'ach') body = await Ach({ sb, list, s });
   if (tab === 'journal') body = await Journal({ q, list, sb });
-  if (tab === 'settings') body = await Settings({ sb, s });
+  if (tab === 'settings') body = await Settings({ sb, s, role: profile.role });
   if (tab === 'sheet') body = await Sheet({ sb, s });
   if (tab === 'morning') body = <MorningReports portalDeals={list.map(({ a }) => ({ id: a.id, dealId: a.dealId, name: a.name, nsfFee: a.nsfFee, payments: a.payments }))} />;
   if (tab === 'banks') body = await Banks({ sb, list });
@@ -197,7 +197,7 @@ export async function Journal({ q, list, sb }) {
       <div><label>From</label><input type="date" name="from" defaultValue={from} style={{ width: 'auto' }} /></div>
       <div><label>To</label><input type="date" name="to" defaultValue={to} style={{ width: 'auto' }} /></div>
       <div><label>Deal</label><select name="deal" defaultValue={q.deal || ''} style={{ width: 'auto' }}><option value="">All deals</option>{list.map(({ a }) => <option key={a.id} value={a.id}>{a.dealId} {a.name}</option>)}</select></div>
-      <div><label>Type</label><select name="type" defaultValue={q.type || ''} style={{ width: 'auto' }}><option value="">All</option>{['Draw', 'Payment', 'Paydown', 'Fee billed', 'Syndication'].map((t) => <option key={t}>{t}</option>)}</select></div>
+      <div><label>Type</label><select name="type" defaultValue={q.type || ''} style={{ width: 'auto' }}><option value="">All</option>{['Draw', 'Payment', 'Paydown', 'Return', 'Reversal', 'Discount credit', 'Fee billed', 'Syndication'].map((t) => <option key={t}>{t}</option>)}</select></div>
       <button className="btn">Filter</button><div className="sp" />
       <ExcelButton name={`Journal ${from} to ${to}`} sheets={[{ sheet: 'Journal', data: [['Date', 'Deal ID', 'Deal', 'Type', 'Memo', 'Reference', 'Amount', 'Cash in', 'Cash out', 'Principal / purchase price', 'Interest / discount', 'Fees', 'Status'],
         ...rows.map((r) => [r.date, r.dealId, r.name, r.type, r.memo, r.ref, r.amount, r.cashIn, r.cashOut, r.prin, r.fin, r.fee, r.status])] }]} />
@@ -251,11 +251,35 @@ export async function Banks({ sb, list }) {
   </div>);
 }
 
-export async function Settings({ sb, s }) {
+export async function Settings({ sb, s, role }) {
   const [{ data: originators }, { data: brands }, { data: ps }] = await Promise.all([sb.from('ach_originators').select('*').order('code'), sb.from('brands').select('*').order('sort'), sb.from('portal_settings').select('*').eq('id', 1).maybeSingle()]);
   const { data: runs } = await sb.from('job_runs').select('*').order('ran_at', { ascending: false }).limit(6);
+  const { data: closes } = await sb.from('book_closes').select('*').order('id', { ascending: false }).limit(8);
+  const closedThrough = closes?.[0]?.closed_through || null;
+  const ids = [...new Set((closes || []).map((x) => x.created_by).filter(Boolean))];
+  const { data: who } = ids.length ? await sb.from('profiles').select('id,email,full_name').in('id', ids) : { data: [] };
+  const nameOf = Object.fromEntries((who || []).map((p) => [p.id, p.full_name || p.email]));
+  const monthEnds = (() => { const out = [], t = todayNY(); let y = Number(t.slice(0, 4)), m = Number(t.slice(5, 7)) - 1;   // ends of past months, newest first
+    for (let i = 0; i < 18; i++) { if (m === 0) { y--; m = 12; } const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); out.push(last); m--; } return out; })();
+  const canClose = monthEnds.filter((d) => !closedThrough || d > closedThrough), canReopen = monthEnds.filter((d) => closedThrough && d < closedThrough);
+  const mName = (d) => new Date(d + 'T12:00:00Z').toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const F = ({ n, l, hint, ...p }) => <div><label>{l}</label><input name={n} defaultValue={s?.[n] || ''} {...p} />{hint && <div className="sub small">{hint}</div>}</div>;
-  return (<><div className="card" style={{ maxWidth: 820, marginBottom: 16 }}><h2>Customer payments</h2>
+  return (<><div className="card" style={{ maxWidth: 820, marginBottom: 16 }}><h2>Month close</h2>
+    <p><b>{closedThrough ? `Books are closed through ${fdate(closedThrough)}.` : 'No month is closed yet.'}</b></p>
+    <p className="sub small">Once a month is closed, nothing dated in it can be added, changed or deleted: draws, payments and fees. Fix a mistake with a correction in the open month instead. The bank can still clear or bounce debits that were in process at month end; a late bounce posts on its return date. Only an owner can reopen a month.</p>
+    {canClose.length > 0 && <form action={setBooksClose} className="row" style={{ gap: 8, alignItems: 'end', flexWrap: 'wrap' }}>
+      <div><label>Close books through the end of</label><select name="through" defaultValue={canClose[0]}>{canClose.map((d) => <option key={d} value={d}>{mName(d)}</option>)}</select></div>
+      <div style={{ flex: 1, minWidth: 200 }}><label>Note (optional)</label><input name="note" placeholder="e.g. Reconciled to bank statement" /></div>
+      <ConfirmButton className="btn p" message="Close the books through this month? Records dated in it can't be changed afterwards unless an owner reopens it.">Close month</ConfirmButton></form>}
+    {role === 'owner' && closedThrough && <form action={setBooksClose} className="row" style={{ gap: 8, alignItems: 'end', flexWrap: 'wrap', marginTop: 12 }}>
+      <div><label>Reopen (owner only): closed through</label><select name="through" defaultValue={canReopen[0] || 'none'}>{canReopen.map((d) => <option key={d} value={d}>{mName(d)}</option>)}<option value="none">Nothing closed (reopen all)</option></select></div>
+      <div style={{ flex: 1, minWidth: 200 }}><label>Reason</label><input name="note" required placeholder="Why it's being reopened" /></div>
+      <ConfirmButton message="Reopen these months? Records dated in them can be changed again until you close them again.">Reopen</ConfirmButton></form>}
+    {closes?.length > 0 && <table className="tight" style={{ marginTop: 12 }}><thead><tr><th>When</th><th>Closed through</th><th>By</th><th>Note</th></tr></thead><tbody>
+      {closes.map((x) => <tr key={x.id}><td className="small">{new Date(x.created_at).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' })}</td>
+        <td>{x.closed_through ? fdate(x.closed_through) : 'Nothing (reopened)'}</td><td className="small">{nameOf[x.created_by] || ''}</td><td className="small">{x.note || ''}</td></tr>)}</tbody></table>}
+  </div>
+  <div className="card" style={{ maxWidth: 820, marginBottom: 16 }}><h2>Customer payments</h2>
     <p className="sub small">When a customer says they'll wire or send an ACH, the portal shows them these instructions. Accounting and underwriting staff are emailed about every customer request; add any other addresses below.</p>
     <form action={savePortalSettings}>
       <label>Wire and ACH instructions shown to customers</label><textarea name="pay_instructions" rows={6} defaultValue={ps?.pay_instructions || ''} placeholder={'Bank: …\nABA routing: …\nAccount: …\nBeneficiary: Trueline Capital LLC\nReference: your account ID'} style={{ width: '100%' }} />

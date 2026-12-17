@@ -28,7 +28,7 @@ export default async function Account({ params, searchParams }) {
   const { a, c, requests, offers } = r; const today = todayNY();
   const Hidden = () => <input type="hidden" name="account_id" value={a.id} />;
   const edit = (href) => <Link className="btn s" href={href}>Edit</Link>;
-  const payActions = (p) => <span className="row" style={{ gap: 4 }}>{edit(`/admin/accounts/${a.id}/payments/${p.id}`)}{payStatus(p)}</span>;
+  const payActions = (p) => p.status === 'reversed' ? <Link className="btn s" href={`/admin/accounts/${a.id}/payments/${p.id}`}>View</Link> : <span className="row" style={{ gap: 4 }}>{edit(`/admin/accounts/${a.id}/payments/${p.id}`)}{payStatus(p)}</span>;
   const payStatus = (p) => p.status === 'pending' ? (
     <span className="row" style={{ gap: 4 }}>
       <form action={setPaymentStatus}><Hidden /><input type="hidden" name="payment_id" value={p.id} /><input type="hidden" name="status" value="cleared" /><button className="btn s">Cleared</button></form>

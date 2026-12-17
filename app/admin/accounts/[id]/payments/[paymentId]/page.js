@@ -13,10 +13,22 @@ export default async function EditPayment({ params, searchParams }) {
   const r = await loadOne(sb, id);
   const p = r?.a.payments.find((x) => x.id === paymentId);
   if (!p) notFound();
+  const fix = p.method !== 'Discount' && p.status === 'cleared';
+  if (p.status === 'reversed') return (<>
+    <Link className="back" href={`/admin/accounts/${id}`}>← {r.a.name}</Link>
+    <h1>Reversed payment</h1>
+    <div className="card" style={{ marginTop: 16, maxWidth: 760 }}>
+      <p>{p.method} payment of ${p.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} dated {p.date}, reversed on {p.reversedOn}{p.reversedReason ? ` (${p.reversedReason})` : ''}.</p>
+      <p className="sub small">A reversed payment stays in the history as it was, with an offsetting entry on the day it was reversed. It no longer counts toward the balance.</p>
+    </div>
+  </>);
   return (<>
     <Link className="back" href={`/admin/accounts/${id}`}>← {r.a.name}</Link>
     <h1>Edit payment</h1>
     <div className="sub">All payments are re-applied in date order after you save.</div>
+    {fix && <div className="card" style={{ marginTop: 12, maxWidth: 760, borderColor: 'var(--warn, #c90)' }}>
+      This payment has cleared. Changing its amount, date, type or how it's applied won't rewrite it: the original stays in the history as
+      reversed, and a corrected payment is recorded, both posted today. Notes and references change in place.</div>}
     {q.err && <div className="err">{q.err}</div>}
     <form action={updatePayment} className="card" style={{ marginTop: 16, maxWidth: 760 }}>
       <input type="hidden" name="account_id" value={id} /><input type="hidden" name="payment_id" value={p.id} />
@@ -37,11 +49,14 @@ export default async function EditPayment({ params, searchParams }) {
         <div><label>Trace number</label><input name="trace" defaultValue={p.trace || ''} /></div>
       </div>
       <label>Note</label><input name="note" defaultValue={p.note || ''} />
+      {fix && <><label>Reason for a correction (shown on the reversed payment)</label><input name="reason" placeholder="e.g. Wrong amount keyed" /></>}
       <button className="btn p" style={{ marginTop: 16 }}>Save payment</button>
     </form>
     <form action={deletePayment} style={{ marginTop: 16 }}>
       <input type="hidden" name="account_id" value={id} /><input type="hidden" name="payment_id" value={p.id} />
-      <ConfirmButton message="Delete this payment? Balances will be recalculated. The change is kept in the audit log.">Delete payment</ConfirmButton>
+      {fix ? <><input name="reason" placeholder="Reason for reversing" style={{ maxWidth: 320, marginRight: 8 }} />
+        <ConfirmButton message="Reverse this payment? It stays in the history with an offsetting entry today, and stops counting toward the balance.">Reverse payment</ConfirmButton></>
+        : <ConfirmButton message="Delete this payment? Balances will be recalculated. The change is kept in the audit log.">Delete payment</ConfirmButton>}
     </form>
   </>);
 }

@@ -11,6 +11,8 @@ const n = (v) => { const x = Number(String(v ?? '').replace(/[$,%\s]/g, '')); re
 const pctIn = (v) => n(v) / 100;
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
 const back = (id, msg) => redirect(`/admin/accounts/${id}?${new URLSearchParams(msg)}`);
+const MONEY = ['pay_date', 'amount', 'kind', 'method', 'target', 'effect'];
+const same = (x, y) => String(x ?? '') === String(y ?? '');
 
 function accountRow(fd) {
   const evergreen = fd.get('evergreen') === 'yes';
@@ -222,6 +224,27 @@ export async function updatePayment(fd) {
     ret_code: status === 'returned' ? (fd.get('ret_code') || 'R01').toUpperCase().slice(0, 3) : null,
     ret_date: status === 'returned' ? fd.get('ret_date') || todayNY() : null };
   if (!(row.amount > 0) || !isDate(row.pay_date)) redirect(editUrl + '?err=Check+the+amount+and+date');
+  const { data: cur } = await sb.from('payments').select('*').eq('id', pid).eq('account_id', id).maybeSingle();
+  if (!cur) back(id, { err: 'Payment not found' });
+  if (cur.status === 'reversed') redirect(editUrl + '?err=' + encodeURIComponent('This payment was reversed. It stays in the history as it was.'));
+  if (cur.clear_date && status === 'returned') row.clear_date = cur.clear_date;   // keep when it cleared, so the bounce posts as an offset
+  const base = { ...cur };
+  if (cur.kind === 'paydown' && (!cur.target || !cur.effect)) {   // blank means the account's default
+    const { data: acc } = await sb.from('accounts').select('paydown_target,paydown_effect').eq('id', id).single();
+    base.target = cur.target || acc?.paydown_target; base.effect = cur.effect || acc?.paydown_effect;
+  }
+  const moneyChanged = MONEY.some((k) => !same(base[k], row[k]) && !(k === 'amount' && Number(base[k]) === Number(row[k])));
+  if (moneyChanged && cur.method !== 'Discount' && (cur.status === 'cleared' || (cur.status === 'returned' && cur.clear_date))) {
+    if (cur.status === 'returned') redirect(editUrl + '?err=' + encodeURIComponent('This payment cleared and then bounced, so its amount and date stay as they were. Record a new payment instead.'));
+    // Correction: keep the original as reversed and record the corrected payment, both posted today.
+    const today = todayNY(), reason = String(fd.get('reason') || '').trim() || 'Corrected';
+    const { data: fix, error: e1 } = await sb.from('payments').insert({ ...row, account_id: id, corrects: pid, posted_on: today, batch_id: null,
+      clear_date: row.status === 'cleared' ? cur.clear_date || row.pay_date : null, note: row.note }).select('id').single();
+    if (e1) redirect(editUrl + '?err=' + encodeURIComponent(e1.message));
+    const { error: e2 } = await sb.from('payments').update({ status: 'reversed', reversed_on: today, reversed_reason: reason }).eq('id', pid);
+    if (e2) { await sb.from('payments').delete().eq('id', fix.id); redirect(editUrl + '?err=' + encodeURIComponent(e2.message)); }
+    back(id, { ok: 'Correction recorded. The original payment stays in the history as reversed, and the corrected one posts today.' });
+  }
   const { error } = await sb.from('payments').update(row).eq('id', pid).eq('account_id', id);
   if (error) redirect(editUrl + '?err=' + encodeURIComponent(error.message));
   back(id, { ok: 'Payment updated' });
@@ -229,8 +252,17 @@ export async function updatePayment(fd) {
 
 export async function deletePayment(fd) {
   const { sb } = await staffOnly();
-  const id = fd.get('account_id');
-  const { error } = await sb.from('payments').delete().eq('id', fd.get('payment_id')).eq('account_id', id);
+  const id = fd.get('account_id'), pid = fd.get('payment_id');
+  const { data: cur } = await sb.from('payments').select('status,method,clear_date').eq('id', pid).eq('account_id', id).maybeSingle();
+  if (!cur) back(id, { err: 'Payment not found' });
+  if (cur.status === 'reversed') back(id, { err: 'This payment was already reversed.' });
+  if (cur.method !== 'Discount' && cur.status === 'returned' && cur.clear_date) back(id, { err: 'This payment cleared and then bounced, so it stays in the history.' });
+  if (cur.method !== 'Discount' && cur.status === 'cleared') {
+    const { error } = await sb.from('payments').update({ status: 'reversed', reversed_on: todayNY(), reversed_reason: String(fd.get('reason') || '').trim() || 'Reversed' }).eq('id', pid);
+    if (error) back(id, { err: error.message });
+    back(id, { ok: 'Payment reversed. It stays in the history, with an offsetting entry today.' });
+  }
+  const { error } = await sb.from('payments').delete().eq('id', pid).eq('account_id', id);
   if (error) back(id, { err: error.message });
   back(id, { ok: 'Payment deleted' });
 }
