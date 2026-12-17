@@ -1,5 +1,6 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { sendBounceReport } from './actions';
 import { BankImport } from './client';
 import { parseRemittance, parseReturns, buildImport, importCsv, bounceEmailRows, namesFromSheet, parseManual, bizAdd } from '@/lib/bankreports.mjs';
 import { ExcelButton } from './client';
@@ -47,6 +48,19 @@ export function MorningReports({ portalDeals = [] }) {
   const preset = useMemo(() => (portalRets.length ? { name: (rets?.file || 'Return report') + ' (portal deals)', aoa: [['Deal ID', 'Date', 'Amount', 'Code', 'Trace / reference', 'Note'],
     ...portalRets.map((x) => [String(x.id).trim().toUpperCase(), us(x.settlement || rets.date), x.amount, x.code, x.origTrace || '', x.codeText || ''])] } : null), [portalRets, rets]);
   const keyOf = (r, i) => `${r.id}|${r.amount}|${r.effective}|${i}`;
+  // The bounce report emails itself once per Return Item report; "Send again" resends with your notes.
+  const [mail, setMail] = useState(null), tried = useRef('');
+  const send = async (manual) => {
+    setMail({ busy: true });
+    const r = await sendBounceReport({ reportDate: rets?.date || '', manual, rows: email.map((x, i) => ({ ...x, note: notes[keyOf(x, i)] || '' })) });
+    setMail(r);
+  };
+  useEffect(() => {
+    if (!rets || !email.length) return;
+    const k = `${rets.date}|${email.length}|${email.reduce((t, r) => t + Math.abs(r.amount), 0).toFixed(2)}`;
+    if (tried.current === k) return; tried.current = k; send(false);
+  }, [rets, email.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const when = (iso) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' });
 
   const copyEmail = async () => {
     const H = ['Return Date:', 'ID Number:', 'Deal Name:', 'Funder:', 'Amount:', 'Effec Entry Date:', 'Return Code:', 'Account:', 'Company:', 'Debit Type:', 'Notes'];
@@ -96,8 +110,14 @@ export function MorningReports({ portalDeals = [] }) {
         <div className="row"><h3>Bounce email ({email.length})</h3><span className="sp" />
           <button className="btn" onClick={copyEmail} disabled={!email.length}>Copy table for email</button>
           <ExcelButton name={`Bounce email ${importDate}`} sheets={emailSheet} /></div>
+        {mail && <div className={`msg ${mail.busy ? '' : mail.sent || mail.already ? 'ok' : 'err'}`} style={{ marginTop: 6 }}>
+          {mail.busy ? 'Emailing the bounce report…'
+            : mail.sent ? <>Bounce report emailed to {mail.to.join(', ')}.{mail.failed?.length > 0 && <> Not sent to {mail.failed.join('; ')}.</>}</>
+            : mail.already ? <>This report's bounce email already went out {when(mail.at)} to {(mail.to || []).join(', ')}.</>
+            : <>Bounce report not emailed: {mail.why}</>}
+          {!mail.busy && email.length > 0 && <button className="btn s" style={{ marginLeft: 8 }} onClick={() => send(true)}>Send again{Object.values(notes).some(Boolean) ? ' with notes' : ''}</button>}</div>}
         {copied && <div className="msg ok">{copied}</div>}
-        <p className="small">Type notes in the last column (e.g. "Paused on 12/10"); they're included when you copy or export.</p>
+        <p className="small">This report emails itself to the bounce report list (ACH settings) and each deal's underwriter as soon as the Return Item report is loaded, once per report. Type notes in the last column (e.g. "Paused on 12/10"); they're included when you copy, export or click Send again.</p>
         <table className="tight"><thead><tr><th>Return date</th><th>ID number</th><th>Deal name</th><th>Funder</th><th className="num">Amount</th><th>Effective</th><th>Return code</th><th>Account</th><th>Company</th><th>Debit type</th><th>Notes</th></tr></thead><tbody>
           {email.map((r, i) => <tr key={keyOf(r, i)} style={r.flag ? { background: "var(--warnbg)" } : undefined}><td className="nw">{us(r.returnDate)}</td><td className="nw mono">{r.id}</td><td>{r.name}</td><td className="small">{r.funder}</td><td className="num">{money(r.amount)}</td><td className="nw">{us(r.effective)}</td>
             <td className="small">{r.code}</td><td className="mono nw">{r.account}</td><td className="small">{r.company}</td><td className="small">{r.debitType}</td>

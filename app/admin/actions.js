@@ -18,7 +18,7 @@ function accountRow(fd) {
   const evergreen = fd.get('evergreen') === 'yes';
   return {
     name: String(fd.get('name') || '').trim(), contact: fd.get('contact') || null, email: fd.get('email') || null,
-    phone: fd.get('phone') || null, cell: fd.get('cell') || null,
+    phone: fd.get('phone') || null, cell: fd.get('cell') || null, underwriter_email: String(fd.get('underwriter_email') || '').trim().toLowerCase() || null,
     mode: fd.get('mode') === 'mca' ? 'mca' : 'loan', credit_limit: n(fd.get('limit')), pay_day: Number(fd.get('pay_day') ?? 1), pay_freq: fd.get('pay_freq') === 'daily' ? 'daily' : 'weekly',
     def_rate: pctIn(fd.get('rate')), def_term: Number(fd.get('term')), draw_fee_pct: pctIn(fd.get('fee')),
     orig_pct: pctIn(fd.get('orig') || 0), nsf_fee: n(fd.get('nsf') || 35), early_payoff_disc: pctIn(fd.get('epd') || 0),

@@ -9,7 +9,7 @@ import { compute } from '@/lib/engine.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import { abaOk, dailyData, journalRows, glLines, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
 import { syndicationRows, partnerGl } from '@/lib/syndication.mjs';
-import { setBooksClose, saveAchSettings, savePortalSettings, saveJobSettings, sendJobNow, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch, clearNow } from './actions';
+import { saveBounceSettings, setBooksClose, saveAchSettings, savePortalSettings, saveJobSettings, sendJobNow, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch, clearNow } from './actions';
 import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch } from './client';
 import { ConfirmButton } from '@/app/inputs';
 
@@ -257,6 +257,7 @@ export async function Settings({ sb, s, role }) {
   const [{ data: originators }, { data: brands }, { data: ps }] = await Promise.all([sb.from('ach_originators').select('*').order('code'), sb.from('brands').select('*').order('sort'), sb.from('portal_settings').select('*').eq('id', 1).maybeSingle()]);
   const { data: runs } = await sb.from('job_runs').select('*').order('ran_at', { ascending: false }).limit(6);
   const { data: closes } = await sb.from('book_closes').select('*').order('id', { ascending: false }).limit(8);
+  const { data: bounces } = await sb.from('bounce_reports').select('*').order('id', { ascending: false }).limit(8);
   const closedThrough = closes?.[0]?.closed_through || null;
   const ids = [...new Set((closes || []).map((x) => x.created_by).filter(Boolean))];
   const { data: who } = ids.length ? await sb.from('profiles').select('id,email,full_name').in('id', ids) : { data: [] };
@@ -280,6 +281,14 @@ export async function Settings({ sb, s, role }) {
     {closes?.length > 0 && <table className="tight" style={{ marginTop: 12 }}><thead><tr><th>When</th><th>Closed through</th><th>By</th><th>Note</th></tr></thead><tbody>
       {closes.map((x) => <tr key={x.id}><td className="small">{new Date(x.created_at).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' })}</td>
         <td>{x.closed_through ? fdate(x.closed_through) : 'Nothing (reopened)'}</td><td className="small">{nameOf[x.created_by] || ''}</td><td className="small">{x.note || ''}</td></tr>)}</tbody></table>}
+  </div>
+  <div className="card" style={{ maxWidth: 820, marginBottom: 16 }}><h2>Bounce report</h2>
+    <p className="sub small">Emailed automatically when the bank's ACH Return Item report is loaded on Morning bank reports, once per report: the full list of returns, like the email to the underwriters. Each portal deal's underwriter (set on the deal under Edit account) also gets the returns on their deals. Leave this blank to send to every Underwriting and Accounting login.</p>
+    <form action={saveBounceSettings} className="row" style={{ gap: 8, alignItems: 'end' }}>
+      <div style={{ flex: 1 }}><label>Send the full bounce report to (comma separated)</label><input name="bounce_emails" defaultValue={s?.bounce_emails || ''} placeholder="underwriting@trueline.capital, jordan@…" /></div>
+      <button className="btn">Save</button></form>
+    {bounces?.length > 0 && <table className="tight" style={{ marginTop: 10 }}><thead><tr><th>Sent</th><th>Report</th><th className="num">Returns</th><th className="num">Total</th><th>To</th></tr></thead><tbody>
+      {bounces.map((b) => <tr key={b.id}><td className="small">{new Date(b.created_at).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' })}{b.manual ? ' (resent)' : ''}</td><td>{b.report_date ? fdate(b.report_date) : ''}</td><td className="num">{b.items}</td><td className="num">{money(Number(b.total))}</td><td className="small">{(b.sent_to || []).join(', ')}</td></tr>)}</tbody></table>}
   </div>
   <div className="card" style={{ maxWidth: 820, marginBottom: 16 }}><h2>Customer payments</h2>
     <p className="sub small">When a customer says they'll wire or send an ACH, the portal shows them these instructions. Accounting and underwriting staff are emailed about every customer request; add any other addresses below.</p>

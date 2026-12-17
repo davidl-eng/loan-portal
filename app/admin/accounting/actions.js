@@ -296,3 +296,62 @@ export async function setBooksClose(fd) {
   if (error) go('settings', { err: error.message });
   go('settings', { ok: through ? `Books closed through ${through}.` : 'All months reopened.' });
 }
+
+// ---------- automatic bounce report ----------
+import { sendEmail, esc as escHtml } from '@/lib/notify';
+import { supabaseAdmin } from '@/lib/supabase/admin';
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const emailsIn = (s) => String(s || '').split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_RE.test(e));
+const usD = (iso) => (iso ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}` : '');
+const usd = (n) => '$' + Math.abs(Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const BH = ['Return Date:', 'ID Number:', 'Deal Name:', 'Funder:', 'Amount:', 'Effec Entry Date:', 'Return Code:', 'Account:', 'Company:', 'Debit Type:', 'Notes'];
+function bounceHtml(rows, reportDate, intro) {
+  const td = 'style="border:1px solid #999;padding:3px 6px;font:13px Arial"', th = td.replace('"border', '"background:#dde6f3;border');
+  const cells = rows.map((r) => [usD(r.returnDate), r.id, r.name, r.funder, usd(r.amount), usD(r.effective), r.code, r.account, r.company, r.debitType, r.note || '']);
+  const html = `<div style="font-family:Arial,sans-serif;color:#1b2430"><p>${escHtml(intro)}</p><table style="border-collapse:collapse"><tr>${BH.map((h) => `<th ${th}>${escHtml(h)}</th>`).join('')}</tr>${cells.map((c) => `<tr>${c.map((v) => `<td ${td}>${escHtml(v)}</td>`).join('')}</tr>`).join('')}</table><p style="color:#667085;font-size:12px">Sent by the Trueline Capital portal from the bank's ACH Return Item report of ${usD(reportDate)}.</p></div>`;
+  const text = [intro, '', [BH, ...cells].map((r) => r.join('\t')).join('\n')].join('\n');
+  return { html, text };
+}
+
+// Emails the bounce report. Automatic: once per Return Item report (same date, count and total). Manual: always, with notes.
+// Full report to the bounce list (blank = underwriting + accounting logins); each portal deal's underwriter also gets their deals' rows.
+export async function sendBounceReport({ reportDate, rows, manual = false }) {
+  try {
+    const { sb } = await acctOnly();
+    const clean = (Array.isArray(rows) ? rows : []).slice(0, 2000).map((r) => ({ returnDate: String(r.returnDate || ''), id: String(r.id || '').slice(0, 40), name: String(r.name || '').slice(0, 120),
+      funder: String(r.funder || '').slice(0, 80), amount: Math.abs(Number(r.amount) || 0), effective: String(r.effective || ''), code: String(r.code || '').slice(0, 80),
+      account: String(r.account || '').replace(/\d(?=\d{4})/g, '').slice(-8), company: String(r.company || '').slice(0, 40), debitType: String(r.debitType || '').slice(0, 40), note: String(r.note || '').slice(0, 300) }));
+    if (!clean.length) return { sent: false, why: 'No returns in this report, so there is nothing to send.' };
+    const total = Math.round(clean.reduce((t, r) => t + r.amount, 0) * 100) / 100;
+    const key = `${reportDate}|${clean.length}|${total.toFixed(2)}`;
+    if (!manual) { const { data: had } = await sb.from('bounce_reports').select('created_at,sent_to').eq('report_key', key).maybeSingle();
+      if (had) return { sent: false, already: true, at: had.created_at, to: had.sent_to }; }
+    const admin = supabaseAdmin();
+    const [{ data: s }, { data: staff }, { data: accts }] = await Promise.all([sb.from('ach_settings').select('bounce_emails').eq('id', 1).maybeSingle(),
+      (admin || sb).from('profiles').select('email,role').in('role', ['underwriting', 'accounting']), sb.from('accounts').select('deal_id,underwriter_email')]);
+    let full = emailsIn(s?.bounce_emails);
+    if (!full.length) full = [...new Set((staff || []).map((p) => String(p.email || '').toLowerCase()).filter((e) => EMAIL_RE.test(e)))];
+    const subject = `Bounce report ${usD(reportDate)}: ${clean.length} return${clean.length === 1 ? '' : 's'}, ${usd(total)}`;
+    const results = [];
+    if (full.length) { const b = bounceHtml(clean, reportDate, `${clean.length} payment${clean.length === 1 ? '' : 's'} came back on the bank's return report of ${usD(reportDate)}, ${usd(total)} in all.`);
+      results.push({ to: full, ...(await sendEmail({ to: full.slice(0, 40), subject, html: b.html, text: b.text })) }); }
+    // each portal deal's underwriter, for their deals only (skipped if already on the full list)
+    const uw = {}; for (const a of accts || []) for (const e of emailsIn(a.underwriter_email)) if (!full.includes(e)) (uw[e] ||= new Set()).add(String(a.deal_id).toUpperCase());
+    for (const [e, deals] of Object.entries(uw)) { const mine = clean.filter((r) => deals.has(r.id.toUpperCase())); if (!mine.length) continue;
+      const b = bounceHtml(mine, reportDate, `${mine.length} payment${mine.length === 1 ? '' : 's'} on your deals came back on the bank's return report of ${usD(reportDate)}.`);
+      results.push({ to: [e], ...(await sendEmail({ to: [e], subject: `Bounce report ${usD(reportDate)}: ${mine.length} on your deals`, html: b.html, text: b.text })) }); }
+    if (!results.length) return { sent: false, why: 'No one to send it to: add addresses under ACH settings → Bounce report, or give someone an Underwriting or Accounting login.' };
+    const ok = results.filter((r) => r.sent), to = ok.flatMap((r) => r.to);
+    if (!ok.length) return { sent: false, why: results[0].why };
+    await sb.from('bounce_reports').insert({ report_key: manual ? `${key}|manual|${Date.now()}` : key, report_date: /^\d{4}-\d{2}-\d{2}$/.test(reportDate) ? reportDate : null, items: clean.length, total, sent_to: to, manual });
+    return { sent: true, to, failed: results.filter((r) => !r.sent).map((r) => `${r.to.join(', ')}: ${r.why}`) };
+  } catch (e) { return { sent: false, why: errMsg(e) }; }
+}
+
+export async function saveBounceSettings(fd) {
+  const { sb } = await acctOnly();
+  const raw = String(fd.get('bounce_emails') || '').split(/[,;\s]+/).filter(Boolean);
+  if (raw.some((e) => !EMAIL_RE.test(e))) go('settings', { err: 'One of the bounce report addresses is not valid.' });
+  const r = await sb.from('ach_settings').update({ bounce_emails: raw.join(', ') || null }).eq('id', 1);
+  go('settings', r.error ? { err: r.error.message } : { ok: 'Bounce report recipients saved' });
+}

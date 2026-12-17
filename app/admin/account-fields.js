@@ -14,6 +14,7 @@ export default function AccountFields({ a = {}, brands = [] }) {
       <div><label>Email</label><input name="email" type="email" defaultValue={a.email || ''} /></div>
       <div><label>Business phone</label><input name="phone" type="tel" autoComplete="off" defaultValue={a.phone || ''} /></div>
       <div><label>Cell phone</label><input name="cell" type="tel" autoComplete="off" defaultValue={a.cell || ''} /></div>
+      <div><label>Underwriter email (gets this deal's bounces)</label><input name="underwriter_email" type="email" placeholder="optional" defaultValue={a.underwriterEmail || ''} /></div>
       <div><label>Documents</label><select name="mode" defaultValue={a.mode || 'loan'}>
         <option value="loan">Loan (Master Business Line of Credit)</option><option value="mca">MCA (Master Purchase Agreement)</option></select></div>
       <div><label>Credit line</label><Money name="limit" required defaultValue={a.limit} /></div>
