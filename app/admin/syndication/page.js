@@ -3,7 +3,7 @@ import { staffOnly } from '../guard';
 import { loadAll } from '@/lib/data';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import { syndicationRows, totalsBy, payoutsFor, suggestFloat, brokerLedger } from '@/lib/syndication.mjs';
-import { saveSyndicator, saveBroker, savePayouts, markPayoutPaid, deletePayout, recordContribution, saveSyndSettings, requestFloatFee, requestChargeback, decide, payBroker } from './actions';
+import { deletePartner, saveSyndicator, saveBroker, savePayouts, markPayoutPaid, deletePayout, recordContribution, saveSyndSettings, requestFloatFee, requestChargeback, decide, payBroker } from './actions';
 import { Money } from '@/app/inputs';
 import { ConfirmButton } from '@/app/inputs';
 import { Pct } from '@/app/inputs';
@@ -21,7 +21,7 @@ const lastFriday = (iso) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDa
 export default async function Syndication({ searchParams }) {
   const q = await searchParams;
   const { sb, profile } = await staffOnly();
-  const canEdit = ['owner', 'accounting', 'underwriting'].includes(profile.role);
+  const canEdit = ['owner', 'accounting', 'underwriting'].includes(profile.role), isOwner = profile.role === 'owner';
   const tab = TABS.some(([k]) => k === q.tab) ? q.tab : 'syndicators';
   const [list, { data: synds }, { data: brokers }, { data: parts }, { data: payouts }, { data: contribs }, { data: floats }, { data: bpays }, { data: settings }, { data: funding }] = await Promise.all([loadAll(sb), sb.from('syndicators').select('*').order('name'), sb.from('brokers').select('*').order('name'), sb.from('participations').select('*'),
     sb.from('payouts').select('*').order('week_ending', { ascending: false }), sb.from('contribution_payments').select('*').order('pay_date', { ascending: false }), sb.from('float_fees').select('*').order('created_at', { ascending: false }),
@@ -62,19 +62,19 @@ export default async function Syndication({ searchParams }) {
 
     {tab === 'syndicators' && <div className="grid" style={{ marginTop: 14 }}>
       <div className="card" style={{ overflowX: 'auto' }}><table className="tight"><thead><tr><th>Syndicator</th><th className="num">Fee</th><th>Commission</th><th className="num">Draws</th><th className="num">Contributed</th><th className="num">RTR outstanding</th><th className="num">Collected</th><th className="num">Net to them</th><th className="num">Cash on cash</th><th /></tr></thead><tbody>
-        {(synds || []).map((s) => { const t = byS[s.id] || {}; return <tr key={s.id}><td><b>{s.name}</b>{!s.active && <span className="tag warn" style={{ marginLeft: 6 }}>inactive</span>}<div className="sub small">{[s.contact, s.email].filter(Boolean).join(' · ')}</div></td>
+        {(synds || []).map((s) => { const t = byS[s.id] || {}; return <tr key={s.id}><td><Link href={`/admin/syndication/partner?kind=syndicator&id=${s.id}`}><b>{s.name}</b></Link>{!s.active && <span className="tag warn" style={{ marginLeft: 6 }}>inactive</span>}<div className="sub small">{[s.contact, s.email].filter(Boolean).join(' · ')}</div></td>
           <td className="num">{pc(s.fee_pct)}</td><td className="small">{s.shares_comm ? 'Funds share' : 'We carry'}</td><td className="num">{t.n || 0}</td><td className="num">{money(t.contribution || 0)}</td><td className="num">{money(t.outstanding || 0)}</td>
           <td className="num">{money(t.gross || 0)}</td><td className="num">{money(t.net || 0)}</td><td className="num">{t.contribution ? (t.net / t.contribution).toFixed(2) + '×' : '—'}</td>
-          <td className="nw"><Link className="btn s p" href={`/admin/syndication/partner?kind=syndicator&id=${s.id}`}>Open</Link> {canEdit && <Link className="btn s" href={`/admin/syndication?tab=syndicators&edit=${s.id}`}>Edit</Link>}</td></tr>; })}
+          <td className="nw"><Link className="btn s p" href={`/admin/syndication/partner?kind=syndicator&id=${s.id}`}>Open</Link> {canEdit && <Link className="btn s" href={`/admin/syndication?tab=syndicators&edit=${s.id}`}>Edit</Link>} {isOwner && <Del kind="syndicator" id={s.id} name={s.name} n={t.n || 0} />}</td></tr>; })}
         {!synds?.length && <tr><td colSpan={10} className="empty">No syndicators yet.</td></tr>}</tbody></table></div>
       {canEdit && <div className="card"><h3>{edit && synds?.find((s) => s.id === edit) ? 'Edit syndicator' : 'Add a syndicator'}</h3><Syn key={edit || 'new'} s={synds?.find((s) => s.id === edit)} /></div>}
     </div>}
 
     {tab === 'brokers' && !q.broker && <div className="grid" style={{ marginTop: 14 }}>
       <div className="card" style={{ overflowX: 'auto' }}><table className="tight"><thead><tr><th>Broker</th><th className="num">Upfront</th><th className="num">Trailing</th><th className="num">Deals</th><th className="num">Drawn</th><th className="num">Upfront earned</th><th className="num">Trailing earned</th><th /></tr></thead><tbody>
-        {(brokers || []).map((b) => { const t = byB[b.id]; return <tr key={b.id}><td><b>{b.name}</b>{!b.active && <span className="tag warn" style={{ marginLeft: 6 }}>inactive</span>}<div className="sub small">{[b.contact, b.email].filter(Boolean).join(' · ')}</div></td>
+        {(brokers || []).map((b) => { const t = byB[b.id]; return <tr key={b.id}><td><Link href={`/admin/syndication/partner?kind=broker&id=${b.id}`}><b>{b.name}</b></Link>{!b.active && <span className="tag warn" style={{ marginLeft: 6 }}>inactive</span>}<div className="sub small">{[b.contact, b.email].filter(Boolean).join(' · ')}</div></td>
           <td className="num">{pc(b.upfront_pct)}</td><td className="num">{pc(b.trailing_pct)}</td><td className="num">{t ? t.deals.size : 0}</td><td className="num">{money(t?.drawn || 0)}</td><td className="num">{money(t?.comm || 0)}</td><td className="num">{money(t?.trailing || 0)}</td>
-          <td className="nw"><Link className="btn s p" href={`/admin/syndication/partner?kind=broker&id=${b.id}`}>Open</Link> <Link className="btn s" href={`/admin/syndication?tab=brokers&broker=${b.id}`}>Commissions</Link> {canEdit && <Link className="btn s" href={`/admin/syndication?tab=brokers&edit=${b.id}`}>Edit</Link>}</td></tr>; })}
+          <td className="nw"><Link className="btn s p" href={`/admin/syndication/partner?kind=broker&id=${b.id}`}>Open</Link> <Link className="btn s" href={`/admin/syndication?tab=brokers&broker=${b.id}`}>Commissions</Link> {canEdit && <Link className="btn s" href={`/admin/syndication?tab=brokers&edit=${b.id}`}>Edit</Link>} {isOwner && <Del kind="broker" id={b.id} name={b.name} n={t ? t.deals.size : 0} />}</td></tr>; })}
         {!brokers?.length && <tr><td colSpan={8} className="empty">No brokers yet.</td></tr>}</tbody></table></div>
       {canEdit && <div className="card"><h3>{edit && brokers?.find((b) => b.id === edit) ? 'Edit broker' : 'Add a broker'}</h3><Brk key={edit || 'new'} b={brokers?.find((b) => b.id === edit)} /></div>}
     </div>}
@@ -220,4 +220,10 @@ export function BrokerLedger({ b, draws, bpays, canEdit, today }) {
     {canEdit && L.trailingDue > 0.004 && <div className="card"><h3>Pay trailing commission</h3><form action={payBroker} className="row" style={{ gap: 6 }}><input type="hidden" name="broker_id" value={b.id} /><input type="hidden" name="kind" value="trailing" />
       <Money name="amount" defaultValue={L.trailingDue} /><input type="date" name="pay_date" defaultValue={today} /><input name="ref" placeholder="Ref" /><button className="btn p">Record payment</button></form></div>}
   </div>);
+}
+
+// Delete button for a syndicator or broker (owners only; the server refuses once money has moved).
+function Del({ kind, id, name, n }) {
+  return <form action={deletePartner} style={{ display: 'inline' }}><input type="hidden" name="kind" value={kind} /><input type="hidden" name="id" value={id} />
+    <ConfirmButton className="btn s d" message={`Delete ${name}?` + (n ? ` This also removes ${kind === 'broker' ? 'it from' : 'its shares in'} ${n} ${kind === 'broker' ? 'deal' : 'draw'}${n === 1 ? '' : 's'}.` : '') + ' Its bank details, documents and portal login access are removed too. This cannot be undone.'}>Delete</ConfirmButton></form>;
 }

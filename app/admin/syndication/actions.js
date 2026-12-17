@@ -187,3 +187,30 @@ export async function payBroker(fd) {
   if (error) toPage('brokers', { broker: b, err: error.message });
   revalidatePath('/admin/syndication'); toPage('brokers', { broker: b, ok: 'Payment recorded' });
 }
+
+// Delete a syndicator or broker (owner only). Refused once money has moved (paid payouts, capital contributions,
+// commission payments): those stay for the books, so mark it inactive instead. Deal shares, draft payouts,
+// pending float fees, bank details and documents go with it; their logins lose access.
+export async function deletePartner(fd) {
+  const { sb, profile } = await syndOnly();
+  const kind = fd.get('kind') === 'broker' ? 'broker' : 'syndicator', id = String(fd.get('id') || ''), tab = kind === 'broker' ? 'brokers' : 'syndicators';
+  if (profile.role !== 'owner') toPage(tab, { err: 'Only an owner can delete a ' + kind });
+  const { data: p } = await sb.from(kind === 'broker' ? 'brokers' : 'syndicators').select('id,name').eq('id', id).maybeSingle();
+  if (!p) toPage(tab, { err: 'Not found' });
+  const count = async (t, f) => { let q = sb.from(t).select('id', { count: 'exact', head: true }).eq(kind + '_id', id); if (f) q = f(q); return (await q).count || 0; };
+  const blockers = kind === 'syndicator'
+    ? [[await count('payouts', (q) => q.eq('status', 'paid')), 'paid payout'], [await count('contribution_payments'), 'capital contribution'], [await count('float_fees', (q) => q.eq('status', 'approved')), 'approved float fee']]
+    : [[await count('broker_payments'), 'commission payment or chargeback']];
+  const why = blockers.filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`);
+  if (why.length) toPage(tab, { err: `${p.name} has ${why.join(' and ')} on record, so deleting would change the books. Use Edit and set it to inactive instead.` });
+  const { data: docs } = await sb.from('partner_docs').select('file_path').eq(kind + '_id', id);
+  if (docs?.length) await sb.storage.from('partner-docs').remove(docs.map((d) => d.file_path));
+  const steps = kind === 'syndicator'
+    ? [sb.from('payouts').delete().eq('syndicator_id', id), sb.from('float_fees').delete().eq('syndicator_id', id), sb.from('participations').delete().eq('syndicator_id', id)]
+    : [];
+  for (const s of steps) { const { error } = await s; if (error) toPage(tab, { err: error.message }); }
+  await sb.from('profiles').update({ role: null }).eq(kind + '_id', id);
+  const { error } = await sb.from(kind === 'broker' ? 'brokers' : 'syndicators').delete().eq('id', id);
+  if (error) toPage(tab, { err: error.message });
+  revalidatePath('/admin/syndication'); toPage(tab, { ok: `${p.name} deleted` });
+}

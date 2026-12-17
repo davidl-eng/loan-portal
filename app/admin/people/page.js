@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { staffOnly } from '../guard';
-import { invite, setAccess, resendLink } from './actions';
+import Link from 'next/link';
+import { invite, setAccess, resendLink, deleteLogin } from './actions';
 import { CopyInviteLink } from './copy-link';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { ROLE_LABELS, TEMP_EMAIL_SENDER } from '@/lib/config';
@@ -47,7 +48,7 @@ export default async function People({ searchParams }) {
       <table className="tight"><thead><tr><th>Email</th><th>Name</th><th>Access</th><th>Added</th><th>Signed in</th><th>Change access</th></tr></thead><tbody>
         {(people || []).map((p) => <tr key={p.id}>
           <td>{p.email}</td><td>{p.full_name || ''}</td>
-          <td>{p.role ? ROLE_LABELS[p.role] || p.role : <span className="tag warn">No access</span>}{p.role === 'syndicator' && <div className="sub small">{sN[p.syndicator_id]}</div>}{p.role === 'broker' && <div className="sub small">{bN[p.broker_id]}</div>}{p.role === 'customer' && acct[p.account_id] && <div className="sub small">{acct[p.account_id].deal_id} · {acct[p.account_id].name}</div>}</td>
+          <td>{p.role ? ROLE_LABELS[p.role] || p.role : <span className="tag warn">No access</span>}{p.role === 'syndicator' && <div className="sub small"><Link href={`/admin/syndication/partner?kind=syndicator&id=${p.syndicator_id}`}>{sN[p.syndicator_id]}</Link></div>}{p.role === 'broker' && <div className="sub small"><Link href={`/admin/syndication/partner?kind=broker&id=${p.broker_id}`}>{bN[p.broker_id]}</Link></div>}{p.role === 'customer' && acct[p.account_id] && <div className="sub small"><Link href={`/admin/accounts/${p.account_id}`}>{acct[p.account_id].deal_id} · {acct[p.account_id].name}</Link></div>}</td>
           <td>{fdate(p.created_at?.slice(0, 10))}</td>
           <td>{seen[p.id] ? fdate(seen[p.id].slice(0, 10)) : <span className="tag warn">Not yet</span>}
             {p.id !== me.id && <form action={resendLink} style={{ marginTop: 4 }}><input type="hidden" name="profile_id" value={p.id} />
@@ -58,6 +59,8 @@ export default async function People({ searchParams }) {
               <RoleAccount accounts={accounts || []} syndicators={syndicators || []} brokers={brokers || []} role={p.role} accountId={p.account_id} syndicatorId={p.syndicator_id} brokerId={p.broker_id} compact /><button className="btn s">Save</button></form>
             {p.role && <form action={setAccess}><input type="hidden" name="profile_id" value={p.id} />
               <ConfirmButton className="btn s d" message={`Remove all access for ${p.email}?`}>Remove access</ConfirmButton></form>}
+            <form action={deleteLogin}><input type="hidden" name="profile_id" value={p.id} />
+              <ConfirmButton className="btn s d" message={`Delete the login ${p.email}? They won't be able to sign in. To give access again you'd send a new invitation. This cannot be undone.`}>Delete login</ConfirmButton></form>
           </div>}</td>
         </tr>)}
       </tbody></table></div>

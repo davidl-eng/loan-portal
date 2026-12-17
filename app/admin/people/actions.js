@@ -88,3 +88,18 @@ export async function inviteLink(profileId) {
     return { link: `${origin}/welcome?token_hash=${encodeURIComponent(th)}&type=${type}`, email: p.email };
   } catch (e) { return { error: String(e?.message || e).includes('NEXT_REDIRECT') ? 'Only owners can make login links.' : String(e?.message || e) }; }
 }
+
+// Deletes a login entirely (owner only). If the login is named on records (it approved, created or sent something),
+// the database keeps it for the audit trail: then all access is removed instead and the email can't sign in to anything.
+export async function deleteLogin(fd) {
+  const { user } = await ownerOnly();
+  const id = String(fd.get('profile_id') || '');
+  if (!id || id === user.id) back({ err: 'You cannot delete your own login.' });
+  const admin = supabaseAdmin(); if (!admin) back({ err: 'The server key is missing in Vercel (SUPABASE_SECRET_KEY).' });
+  const { data: p } = await admin.from('profiles').select('email').eq('id', id).maybeSingle();
+  const { error } = await admin.auth.admin.deleteUser(id);
+  if (!error) back({ ok: `Login deleted${p?.email ? ` (${p.email})` : ''}.` });
+  await admin.from('profiles').update({ role: null, account_id: null, syndicator_id: null, broker_id: null }).eq('id', id);
+  await admin.auth.admin.updateUserById(id, { ban_duration: '876000h' });
+  back({ ok: `${p?.email || 'That login'} is named on records in the portal (for the audit trail), so it was disabled instead: all access removed and it can no longer sign in.` });
+}

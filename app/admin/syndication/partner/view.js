@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { loadAll } from '@/lib/data';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import { syndicationRows, totalsBy, capitalOf, PPY, brokerLedger } from '@/lib/syndication.mjs';
-import { saveSyndicator, saveBroker } from '../actions';
+import { saveSyndicator, saveBroker, deletePartner } from '../actions';
 import { savePartnerBank, uploadPartnerDoc, deletePartnerDoc } from '../partner-actions';
 import { RevealPartner } from '../partner-client';
 import { Money, Pct, ConfirmButton } from '@/app/inputs';
@@ -69,7 +69,9 @@ export async function PartnerView({ q, sb, profile }) {
 
   return (<>
     <div className="row"><div><h1>{p.name}</h1><div className="sub">{kind === 'broker' ? 'Broker' : 'Syndicator'}{[p.contact, p.email, p.phone].filter(Boolean).length ? ' · ' + [p.contact, p.email, p.phone].filter(Boolean).join(' · ') : ''}</div></div><span className="sp" />
-      <Link className="btn s" href={`/admin/syndication?tab=${kind === 'broker' ? 'brokers' : 'syndicators'}`}>← All {kind === 'broker' ? 'brokers' : 'syndicators'}</Link></div>
+      <Link className="btn s" href={`/admin/syndication?tab=${kind === 'broker' ? 'brokers' : 'syndicators'}`}>← All {kind === 'broker' ? 'brokers' : 'syndicators'}</Link>
+      {profile.role === 'owner' && <form action={deletePartner} style={{ marginLeft: 6 }}><input type="hidden" name="kind" value={kind} /><input type="hidden" name="id" value={p.id} />
+        <ConfirmButton className="btn s d" message={`Delete ${p.name}? Its deal shares, bank details, documents and portal login access are removed too. If money has already moved (paid payouts, contributions or commissions) the portal refuses and you can mark it inactive instead. This cannot be undone.`}>Delete</ConfirmButton></form>}</div>
     {q.err && <div className="msg err">{q.err}</div>}{q.ok && <div className="msg ok">{q.ok}</div>}
     {summary}
 
