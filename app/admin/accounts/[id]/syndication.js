@@ -10,7 +10,8 @@ const pc = (x) => (Number(x) * 100).toFixed(2).replace(/\.00$/, '') + '%';
 // The deal's brokers and syndicators at a glance: one line each. A syndicator's name opens their draw-by-draw ledger.
 export default async function SyndicationCard({ sb, r, canEdit }) {
   const { a, c } = r; const today = todayNY();
-  const [{ data: synds }, { data: brokers }, { data: parts }] = await Promise.all([sb.from('syndicators').select('*').order('name'), sb.from('brokers').select('*').order('name'), sb.from('participations').select('*').eq('account_id', a.id)]);
+  const [{ data: synds }, { data: brokers }, { data: parts }, { data: brand }] = await Promise.all([sb.from('syndicators').select('*').order('name'), sb.from('brokers').select('*').order('name'), sb.from('participations').select('*').eq('account_id', a.id), sb.from('brands').select('name').eq('code', a.brand).maybeSingle()]);
+  const lender = `${brand?.name || a.brand} (lender)`;
   const sids = [...new Set((parts || []).map((p) => p.syndicator_id))];
   const { data: payouts } = sids.length ? await sb.from('payouts').select('*').in('syndicator_id', sids).eq('status', 'paid') : { data: [] };
   const B = Object.fromEntries((brokers || []).map((b) => [b.id, b])), S = Object.fromEntries((synds || []).map((s) => [s.id, s]));
@@ -54,14 +55,14 @@ export default async function SyndicationCard({ sb, r, canEdit }) {
     {!brokers?.length && <div className="sub small">Add brokers under Syndication first.</div>}
 
     <h3 style={{ marginTop: 18 }}>Syndicators</h3>
-    {inv.length === 0 ? <div className="sub">Not syndicated: 100% ours.</div>
+    {inv.length === 0 ? <div className="sub">Not syndicated: 100% {lender}.</div>
       : <div style={{ overflowX: 'auto' }}><table className="tight"><thead><tr><th>Investor</th><th className="num">% invested</th><th className="num">Funded</th><th className="num">Payback</th><th className="num">Fee</th><th className="num">Fees to date</th><th className="num">Collected</th><th className="num">Paid out</th><th className="num">Balance</th></tr></thead><tbody>
         {inv.map(({ s, L }) => <tr key={s.id}>
           <td><Link href={`/admin/accounts/${a.id}/investor/${s.id}`}>{s.name}</Link></td>
           <td className="num">{pc(L.totals.pctOfLine)}</td><td className="num">{money(L.totals.funded)}</td><td className="num">{money(L.totals.payback)}</td>
           <td className="num">{pc(L.totals.feePct)}</td><td className="num">{money(L.totals.fee)}</td><td className="num">{money(L.totals.gross)}</td>
           <td className="num">{money(L.totals.withdrawals)}</td><td className="num"><b>{money(L.totals.balance)}</b></td></tr>)}
-        <tr className="tot"><td>Ours</td><td className="num">{pc(drawn > 0 ? z(1 - sum('funded') / drawn) : 1)}</td><td className="num">{money(z(drawn - sum('funded')))}</td><td className="num">{money(z(rtr - sum('payback')))}</td>
+        <tr className="tot"><td>{lender}</td><td className="num">{pc(drawn > 0 ? z(1 - sum('funded') / drawn) : 1)}</td><td className="num">{money(z(drawn - sum('funded')))}</td><td className="num">{money(z(rtr - sum('payback')))}</td>
           <td /><td className="num">{money(sum('fee'))}<div className="sub small">earned by us</div></td><td className="num">{money(z(collectedAll - sum('gross')))}</td><td /><td /></tr>
       </tbody></table><div className="sub small" style={{ marginTop: 6 }}>Payback is each investor&apos;s share of the full repayment. Collected is their share of cleared collections; balance is what they&apos;ve earned after fees and trailing commission, less what&apos;s been paid out. Click a name for their draw-by-draw ledger.</div></div>}
 

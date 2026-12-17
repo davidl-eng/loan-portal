@@ -20,11 +20,15 @@ export default async function Portfolio({ searchParams }) {
   const approvals = ['owner', 'accounting', 'underwriting'].includes(profile.role) ? (pf || 0) + (pc || 0) : 0;
   const bname = Object.fromEntries(brands.map((b) => [b.code, b.name]));
   const used = brands.filter((b) => all.some((r) => r.a.brand === b.code));
-  const rows = q.brand ? all.filter((r) => r.a.brand === q.brand) : all;
+  const term = String(q.s || '').trim().toLowerCase(), digits = term.replace(/\D/g, '');
+  const hit = (a) => !term || [a.dealId, a.name, a.legalName, a.dba, a.contact, a.email, a.city, a.state].some((v) => String(v || '').toLowerCase().includes(term))
+    || (digits.length >= 4 && [a.phone, a.cell].some((v) => String(v || '').replace(/\D/g, '').includes(digits)));
+  const rows = (q.brand ? all.filter((r) => r.a.brand === q.brand) : all).filter((r) => hit(r.a));
   const S = (f) => rows.reduce((s, r) => s + f(r), 0);
   const pastDue = rows.filter((r) => r.c.pastDue > 0.004);
   return (<>
-    <div className="row"><div><h1>Portfolio</h1><div className="sub">{rows.length} account{rows.length === 1 ? '' : 's'}{q.brand ? ` · ${bname[q.brand] || q.brand}` : ''}</div></div>
+    <div className="row"><div><h1>Portfolio</h1><div className="sub">{rows.length} account{rows.length === 1 ? '' : 's'}{q.brand ? ` · ${bname[q.brand] || q.brand}` : ''}{term ? ` matching “${q.s}”` : ''}</div></div>
+      <form className="row" style={{ gap: 6, marginLeft: 16 }}>{q.brand && <input type="hidden" name="brand" value={q.brand} />}<input name="s" defaultValue={q.s || ''} placeholder="Search deal ID, business, contact, email, phone" style={{ width: 320 }} /><button className="btn">Search</button>{term && <Link className="btn" href={q.brand ? `/admin?brand=${q.brand}` : '/admin'}>Clear</Link>}</form>
       <span className="sp" /><Link className="btn p" href="/admin/accounts/new">New account</Link></div>
     {(reqs || []).length > 0 && <div className="card" style={{ marginTop: 12, borderColor: '#9db4f0', background: '#e8eefc' }}><b>{reqs.length} customer request{reqs.length === 1 ? '' : 's'} waiting</b>
       <div className="small" style={{ marginTop: 4 }}>{reqs.map((x) => { const r = all.find((y) => y.a.id === x.account_id); return <div key={x.id}><Link href={`/admin/accounts/${x.account_id}`}>{r?.a.dealId} {r?.a.name}</Link>: {x.kind === 'payment' ? { wire: 'wire coming', ach_push: 'ACH coming', ach_debit: 'wants to be debited' }[x.method] : x.kind + ' request'} · {money(x.amount)}{x.pay_date ? ` on ${x.pay_date}` : ''}</div>; })}</div></div>}
@@ -40,7 +44,7 @@ export default async function Portfolio({ searchParams }) {
       <Kpi l="Past due" v={money(S((r) => r.c.pastDue))} s={`${pastDue.length} account${pastDue.length === 1 ? '' : 's'}`} />
     </div>
     <div className="card" style={{ marginTop: 16, overflowX: 'auto' }}>
-      {rows.length === 0 ? <div className="empty">No accounts yet. <Link href="/admin/accounts/new">Create the first one</Link>.</div> :
+      {rows.length === 0 ? <div className="empty">{term ? <>No deals match “{q.s}”.</> : <>No accounts yet. <Link href="/admin/accounts/new">Create the first one</Link>.</>}</div> :
       <table className="tight"><thead><tr>
         <th>Deal ID</th><th>Business</th><th>Brand</th><th>Type</th><th className="num">Line</th><th className="num">Outstanding</th>
         <th className="num">Available</th><th className="num">Payoff (RTR)</th><th className="num">Payment</th><th className="num">Past due</th><th>Status</th>
