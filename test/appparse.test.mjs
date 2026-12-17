@@ -37,3 +37,36 @@ test('wrapped values, empty owner 2, suite and address date ranges (layout like 
   assert.equal(r.fields.legal_name, 'SAMPLE DIVERSIFIED HOLDINGS LLC'); assert.equal(r.fields.dba, undefined);
   assert.equal(r.fields.address, '100 COUNTY RD'); assert.equal(r.owners.length, 1); assert.equal(r.owners[0].ownership, 100);
 });
+
+import { pairsFromRows } from '../lib/appparse.mjs';
+const R = (...segs) => ({ segs: segs.map(([x, s]) => ({ x, s })) });
+
+test('labels beside values, no colons; wrapped address; audit trail ignored', () => {
+  const rows = [R([40, 'Business Information']), R([40, 'Legal/Corporate Name'], [200, 'Sample Build Group, LLC']), R([40, 'Address'], [200, '1 Oak Rd, 1 Oak Rd']),
+    R([200, 'West Chester, Pennsylvania, 19382']), R([40, 'Phone Number'], [200, '(484) 555-0100']), R([40, 'Tax ID / EIN'], [200, '201234567']),
+    R([40, 'Date of Incorporation'], [200, 'March 12, 2005']), R([40, 'State of Incorporation'], [200, 'DE']), R([40, 'Entity Type']), R([40, 'LLC']),
+    R([40, 'Credit Score'], [200, '700']), R([40, 'Business Owner Information']), R([40, 'Name'], [200, 'Pat Sample']), R([40, 'Ownership Percentage'], [200, '100']),
+    R([40, 'SSN'], [200, '123-45-6789']), R([40, 'Date of Birth'], [200, 'June 25, 1972']), R([40, 'Cell Phone'], [200, '(484) 555-0199']),
+    R([40, 'Business Partner Information']), R([40, 'Audit Trail']), R([40, 'TITLE'], [200, 'Sample Application'])];
+  const r = mapApplication(pairsFromRows(rows)), f = r.fields;
+  assert.equal(f.legal_name, 'Sample Build Group, LLC'); assert.equal(f.address, '1 Oak Rd'); assert.equal(f.city, 'West Chester'); assert.equal(f.state, 'PA'); assert.equal(f.zip, '19382');
+  assert.equal(f.ein, '20-1234567'); assert.equal(f.start_date, '2005-03-12'); assert.equal(f.entity_type, 'LLC');
+  assert.equal(r.owners.length, 1); assert.equal(r.owners[0].name, 'Pat Sample'); assert.equal(r.owners[0].ownership, 100); assert.equal(r.owners[0].cell, '(484) 555-0199');
+  assert.ok(!JSON.stringify(r).includes('6789') && !JSON.stringify(r).includes('1972'));
+});
+
+test('labels in columns with values underneath; heading between; nearest column wins', () => {
+  const rows = [R([40, 'Business name'], [300, 'DBA']), R([40, "Sample Air Conditioning & Heating Service,"]), R([40, 'Inc']),
+    R([40, 'First name'], [300, 'Last name']), R([42, 'Joe'], [298, 'Sample']), R([40, 'Personal Information']),
+    R([84, 'Home Address'], [292, 'State'], [373, 'City'], [486, 'Zip Code']), R([87, '1 Knoll St'], [283, 'Florida'], [362, 'Tampa'], [478, '33612']),
+    R([186, 'Requested Funding Amount'], [363, 'Industry']), R([56, 'Business Information']), R([170, '150000'], [343, 'Construction']),
+    R([83, 'Business Address'], [292, 'State'], [373, 'City'], [486, 'Zip Code']), R([83, '4 Cortez Ave'], [286, 'Fl'], [364, 'Tampa'], [478, '33614']),
+    R([83, 'Business Start Date'], [212, 'Legal Business Type'], [345, 'Telephone'], [468, 'Monthly Rev.']), R([86, '10/01/2015'], [205, 'Corporation'], [461, '80000']),
+    R([56, 'ownership Verification']), R([83, 'Birth Date'], [201, 'SSN'], [333, 'EIN'], [464, 'Ownership %']), R([86, '11-23-1990'], [191, '123-45-6789'], [324, '59-1234567'], [461, '100'])];
+  const r = mapApplication(pairsFromRows(rows)), f = r.fields;
+  assert.equal(f.legal_name, "Sample Air Conditioning & Heating Service, Inc"); assert.equal(f.requested, 150000); assert.equal(f.industry, 'Construction');
+  assert.equal(f.address, '4 Cortez Ave'); assert.equal(f.state, 'FL'); assert.equal(f.city, 'Tampa'); assert.equal(f.zip, '33614');
+  assert.equal(f.start_date, '2015-10-01'); assert.equal(f.entity_type, 'Corporation'); assert.equal(f.monthly_revenue, 80000); assert.equal(f.ein, '59-1234567');
+  assert.equal(r.owners[0].name, 'Joe Sample'); assert.equal(r.owners[0].address, '1 Knoll St, Tampa, FL 33612'); assert.equal(r.owners[0].ownership, 100);
+  assert.ok(!JSON.stringify(r).includes('6789') && !JSON.stringify(r).includes('1990'));
+});

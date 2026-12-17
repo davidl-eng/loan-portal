@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import AccountFields from '../../account-fields';
-import { mapApplication, pairsFromLines } from '@/lib/appparse.mjs';
+import { mapApplication, pairsFromRows } from '@/lib/appparse.mjs';
 import { contractTerms, isContract } from '@/lib/contractparse.mjs';
 import { pdfLines } from '@/lib/pdftext';
 import { supabaseBrowser } from '@/lib/supabase/client';
@@ -55,7 +55,7 @@ export default function IntakeForm({ brands, action, canBank }) {
     if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { out.push({ err: `${file.name}: drop it as a PDF. Photos and scans can be attached to the deal afterwards, but they can't be read yet.` }); return { next: cur }; }
     if (file.size > 25 * 1024 * 1024) { out.push({ err: `${file.name} is over 25 MB.` }); return { next: cur }; }
     try {
-      const { lines, fields } = await pdfLines(file);
+      const { lines, rows, fields } = await pdfLines(file);
       const contract = isContract(lines.join('\n'));
       let next = cur, found = [];
       if (contract) {
@@ -69,7 +69,7 @@ export default function IntakeForm({ brands, action, canBank }) {
         out.push(found.length ? { ok: `Contract ${file.name}: filled ${found.length} item${found.length === 1 ? '' : 's'}${fields ? ' (fillable form)' : ''}. Check them against the signed copy.`, found: found.map(([k, v]) => `${k}: ${v}`), notes: r.notes }
           : { err: `${file.name} looks like an agreement, but its terms are blank or couldn't be read. If it's a scan, type the terms in.` });
       } else {
-        const r = mapApplication(pairsFromLines(lines)), f = r.fields, o = r.owners;
+        const r = mapApplication(pairsFromRows(rows)), f = r.fields, o = r.owners;
         const app = { name: f.dba || f.legal_name, legalName: f.legal_name, dba: f.dba, ein: f.ein, entityType: f.entity_type, industry: f.industry, startDate: f.start_date, address: f.address, city: f.city, state: f.state, zip: f.zip,
           website: f.website, monthlyRevenue: f.monthly_revenue ?? (f.annual_revenue ? Math.round(f.annual_revenue / 12) : undefined), requested: f.requested,
           email: f.email || o[0]?.email, phone: f.phone, cell: o[0]?.cell || f.cell, contact: o[0]?.name, owners: o.length ? o : undefined };
