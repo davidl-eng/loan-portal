@@ -89,3 +89,20 @@ test('several brokers: whole line plus one draw, and a draw rate overriding the 
   const L1 = brokerLedger(draws, [], 'B1'), L2 = brokerLedger(draws, [], 'B2');
   assert.equal(L1.upfrontDue, 5500); assert.equal(L2.upfrontDue, 1000); assert.equal(L2.rows.length, 1);
 });
+
+test('investor ledger: share of each collection, fee, payouts and a running balance', async () => {
+  const { investorLedger } = await import('../lib/syndication.mjs');
+  const a = { id: 'A', dealId: 'LOC-7', name: 'X', mode: 'loan', limit: 500000, payDay: 1, nsfFee: 35, brokers: [],
+    draws: [{ id: 'd1', date: '2026-10-05', amount: 100000, rate: 0.5, term: 26, feePct: 0 }],
+    payments: [{ id: 'p1', date: '2026-10-12', amount: 5000, status: 'cleared' }, { id: 'p2', date: '2026-10-19', amount: 5000, status: 'returned', clearDate: '2026-10-19', retDate: '2026-10-21', retCode: 'R01' }], fees: [] };
+  const parts = [{ account_id: 'A', draw_id: null, syndicator_id: 'S', share_pct: 0.1 }];
+  const s = { id: 'S', name: 'Syn', fee_pct: 0.02, shares_comm: true };
+  const c = compute(a, '2026-12-15');
+  const L = investorLedger(a, c, parts, s, {}, [{ status: 'paid', week_ending: '2026-10-16', paid_date: '2026-10-17', lines: [{ dealId: 'LOC-7', net: 400 }] }], (x) => compute(x, '2026-12-15'));
+  assert.equal(L.totals.funded, 10000); assert.equal(L.totals.pctOfLine, 0.1);
+  const first = L.tx.find((t) => t.what === 'Payment');
+  assert.equal(first.gross, 500); assert.equal(first.fee, 10); assert.equal(first.net, 490);
+  assert.ok(L.tx.find((t) => t.what.startsWith('Returned') && t.gross === -500), 'the bounce reverses its share');
+  assert.equal(L.totals.withdrawals, 400);
+  assert.equal(L.totals.balance, 90);   // 490 net kept, the bounced 490 in and out, less the 400 payout
+});
