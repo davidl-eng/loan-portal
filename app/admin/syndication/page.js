@@ -51,7 +51,7 @@ export default async function Syndication({ searchParams }) {
     {isOwner && !loginOf[b.id] && <div style={{ gridColumn: '1 / -1' }}><label className="row" style={{ gap: 8, fontWeight: 400 }}><input type="checkbox" name="login" value="yes" defaultChecked={!b.id} style={{ width: 'auto' }} /> Give them a portal login (an invitation goes to the email above; they'll also appear on the People page)</label></div>}
     <div style={{ alignSelf: 'end' }}><button className="btn p">{b.id ? 'Save' : 'Add broker'}</button></div></form>;
   const brokerOf = Object.fromEntries((brokers || []).map((b) => [b.id, b]));
-  const byB = {}; for (const d of draws) if (d.a.brokerId) { const t = (byB[d.a.brokerId] ||= { deals: new Set(), drawn: 0, comm: 0, trailing: 0 }); t.deals.add(d.a.id); t.drawn += d.d.amount; t.comm += d.comm; t.trailing += d.trailing; }
+  const byB = {}; for (const d of draws) for (const b of d.brokers || []) { const t = (byB[b.brokerId] ||= { deals: new Set(), drawn: 0, comm: 0, trailing: 0 }); t.deals.add(d.a.id); t.drawn += d.d.amount; t.comm += b.comm; t.trailing += b.trailing; }
   const xl = [{ sheet: 'By syndicator and draw', data: [['Syndicator', 'Deal ID', 'Business', 'Draw date', 'Draw', 'Share', 'Funded', 'Commission share', 'Contribution', 'RTR share', 'RTR outstanding', 'Collected', 'Servicing fee', 'Broker trailing', 'Net'].map((v) => ({ value: v, fontWeight: 'bold' })),
     ...rows.map((r) => [r.syndicator, r.dealId, r.name, fdate(r.drawDate), r.drawAmt, r.share, r.funded, r.commShare, r.contribution, r.rtrShare, r.outstanding, r.gross, r.fee, r.trailing, r.net].map((v, i) => ({ value: v, ...(i === 5 ? { format: '0.00%' } : typeof v === 'number' ? { format: '$#,##0.00' } : {}) })))] }];
   return (<>
@@ -84,8 +84,8 @@ export default async function Syndication({ searchParams }) {
     </div>}
 
     {tab === 'deals' && <div className="card" style={{ marginTop: 14, overflowX: 'auto' }}><table className="tight"><thead><tr><th>Deal</th><th>Draw</th><th className="num">Amount</th><th>Broker</th><th className="num">Commission</th><th>Syndicators</th><th className="num">Ours</th><th className="num">Collected</th><th className="num">RTR outstanding</th></tr></thead><tbody>
-      {draws.map(({ a, d, comm, synd, ours, over, collected, outstanding }) => <tr key={d.id}><td><Link href={`/admin/accounts/${a.id}#syndication`}>{a.dealId}</Link> <span className="small">{a.name}</span></td><td>{fdate(d.date)}</td><td className="num">{money(d.amount)}</td>
-        <td className="small">{brokerOf[a.brokerId]?.name || '—'}</td><td className="num">{comm ? money(comm) : '—'}</td>
+      {draws.map(({ a, d, comm, brokers: bl, synd, ours, over, collected, outstanding }) => <tr key={d.id}><td><Link href={`/admin/accounts/${a.id}#syndication`}>{a.dealId}</Link> <span className="small">{a.name}</span></td><td>{fdate(d.date)}</td><td className="num">{money(d.amount)}</td>
+        <td className="small">{(bl || []).map((b) => `${brokerOf[b.brokerId]?.name || '?'} ${pc(b.up)}`).join(', ') || '—'}</td><td className="num">{comm ? money(comm) : '—'}</td>
         <td className="small">{rows.filter((r) => r.drawId === d.id).map((r) => `${r.syndicator} ${pc(r.share)}`).join(', ') || '—'}{over && <span className="tag bad"> over 100%</span>}</td>
         <td className="num">{pc(ours)}</td><td className="num">{money(collected)}</td><td className="num">{money(outstanding)}</td></tr>)}
       {!draws.length && <tr><td colSpan={9} className="empty">No draws yet.</td></tr>}</tbody></table></div>}

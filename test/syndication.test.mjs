@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compute } from '../lib/engine.mjs';
-import { syndicationRows, totalsBy } from '../lib/syndication.mjs';
+import { syndicationRows, totalsBy, brokerLedger } from '../lib/syndication.mjs';
 
 test('syndicator shares, commission funded upfront, net of fee and trailing', () => {
-  const a = { id: 'A', dealId: 'LOC-1', name: 'X', mode: 'loan', limit: 100000, payDay: 1, nsfFee: 35, brokerId: 'B', brokerUp: null, brokerTr: null,
+  const a = { id: 'A', dealId: 'LOC-1', name: 'X', mode: 'loan', limit: 100000, payDay: 1, nsfFee: 35, brokers: [{ id: 'db1', brokerId: 'B', drawId: null, up: null, tr: null }],
     draws: [{ id: 'd1', date: '2026-11-02', amount: 30000, rate: 0.8952, term: 36, feePct: 0.06 }],
     payments: [{ id: 'p1', date: '2026-11-09', amount: 1000, status: 'cleared' }, { id: 'p2', date: '2026-11-16', amount: 1000, status: 'pending' }], fees: [] };
   const list = [{ a, c: compute(a, '2026-11-20') }];
@@ -70,4 +70,22 @@ test('ACH credit file for payouts: credit batch, transaction code 22/32, totals'
   const six = f.lines.filter((l) => l[0] === '6'); assert.equal(six[0].slice(1, 3), '22'); assert.equal(six[1].slice(1, 3), '32');
   assert.equal(f.lines.find((l) => l[0] === '5').slice(1, 4), '220');
   assert.equal(readFile(f.text).errors.length, 0);
+});
+
+test('several brokers: whole line plus one draw, and a draw rate overriding the line rate', () => {
+  const B = [{ id: 'B1', name: 'One', upfront_pct: 0.04, trailing_pct: 0.01 }, { id: 'B2', name: 'Two', upfront_pct: 0.02, trailing_pct: 0 }];
+  const a = { id: 'A', dealId: 'LOC-9', name: 'X', mode: 'loan', limit: 500000, payDay: 1, nsfFee: 35,
+    draws: [{ id: 'd1', date: '2026-10-05', amount: 100000, rate: 0.5, term: 26, feePct: 0 }, { id: 'd2', date: '2026-11-02', amount: 50000, rate: 0.5, term: 26, feePct: 0 }],
+    payments: [], fees: [],
+    brokers: [{ id: 'x1', brokerId: 'B1', drawId: null, up: null, tr: null },        // B1 on the whole line at standard rates
+              { id: 'x2', brokerId: 'B1', drawId: 'd2', up: 0.03, tr: null },        // ...but 3% on draw 2
+              { id: 'x3', brokerId: 'B2', drawId: 'd2', up: null, tr: null }] };     // B2 on draw 2 only
+  const c = compute(a, '2026-12-15');
+  const { draws } = syndicationRows([{ a, c }], [], [], B, '2026-12-15');
+  const d1 = draws.find((x) => x.d.id === 'd1'), d2 = draws.find((x) => x.d.id === 'd2');
+  assert.deepEqual(d1.brokers.map((b) => [b.brokerId, b.comm]), [['B1', 4000]]);
+  assert.deepEqual(d2.brokers.map((b) => [b.brokerId, b.comm]).sort(), [['B1', 1500], ['B2', 1000]]);
+  assert.equal(d2.comm, 2500);
+  const L1 = brokerLedger(draws, [], 'B1'), L2 = brokerLedger(draws, [], 'B2');
+  assert.equal(L1.upfrontDue, 5500); assert.equal(L2.upfrontDue, 1000); assert.equal(L2.rows.length, 1);
 });

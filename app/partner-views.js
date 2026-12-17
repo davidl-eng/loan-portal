@@ -18,7 +18,7 @@ export async function loadPartner(sb, kind, id) {
     kind === 'syndicator' ? sb.from('contribution_payments').select('*').eq('syndicator_id', id).order('pay_date', { ascending: false }) : Promise.resolve({ data: [] }),
     kind === 'syndicator' ? sb.from('float_fees').select('*').eq('syndicator_id', id).eq('status', 'approved') : Promise.resolve({ data: [] }),
     kind === 'broker' ? sb.from('broker_payments').select('*').eq('broker_id', id).in('status', ['done', 'approved']) : Promise.resolve({ data: [] })]);
-  const mine = kind === 'syndicator' ? list.filter(({ a }) => (parts || []).some((p) => p.account_id === a.id)) : list.filter(({ a }) => a.brokerId === id);
+  const mine = kind === 'syndicator' ? list.filter(({ a }) => (parts || []).some((p) => p.account_id === a.id)) : list.filter(({ a }) => (a.brokers || []).some((x) => x.brokerId === id));
   return { list: mine, parts: parts || [], brokers: brokers || [], synd: synd?.[0], payouts: payouts || [], contribs: contribs || [], floats: floats || [], bpays: bpays || [] };
 }
 
@@ -69,7 +69,7 @@ export function BrokerView({ data, broker }) {
   return (<>
     <div className="row"><div><h1>{b.name}</h1><div className="sub">Your deals and commissions</div></div><span className="sp" /><ExcelButton name="Commission statement" sheets={xl} label="Statement to Excel" /></div>
     <div className="grid g6" style={{ marginTop: 16 }}>
-      <Kpi l="Deals" v={list.length} /><Kpi l="Funded" v={money(list.reduce((s, x) => s + x.c.drawn, 0))} />
+      <Kpi l="Deals" v={list.length} /><Kpi l="Funded" v={money(L.rows.reduce((s, r) => s + r.d.amount, 0))} s="draws you're paid on" />
       <Kpi l="Upfront commission" v={money(earnedUp)} s={`${money(paidUp)} paid`} /><Kpi l="Trailing commission" v={money(L.trailingEarned)} s={`${money(L.trailingPaid)} paid`} />
       <Kpi l="Owed to you" v={money(Math.max(0, L.upfrontDue) + Math.max(0, L.trailingDue))} />
     </div>

@@ -60,16 +60,37 @@ export async function saveBroker(fd) {
   toPage('brokers', { ok: `Saved ${row.name}.${extra}` });
 }
 
-// The deal's broker, and this deal's commission rates if they differ from the broker's standard ones (blank = standard).
-export async function setDealBroker(fd) {
+// Adds a broker to a deal: on the whole line (every draw, including future ones) or on one draw. Several brokers can be
+// on a deal; a broker's draw row overrides its whole-line row on that draw. Blank rates = the broker's standard rates.
+export async function addDealBroker(fd) {
   const { sb } = await syndOnly();
-  const id = fd.get('account_id'); const bid = fd.get('broker_id') || null;
+  const id = fd.get('account_id'), bid = fd.get('broker_id') || null, drawId = fd.get('draw_id') || null;
   const o = (k) => (String(fd.get(k) || '').trim() === '' ? null : pct(fd.get(k)));
-  const row = { broker_id: bid, broker_upfront_pct: bid ? o('upfront') : null, broker_trailing_pct: bid ? o('trailing') : null };
-  if ([row.broker_upfront_pct, row.broker_trailing_pct].some((v) => v != null && !(v >= 0 && v < 1))) toDeal(id, { err: 'Commission rates must be between 0% and 100%' });
-  const r = await sb.from('accounts').update(row).eq('id', id);
+  const row = { account_id: id, broker_id: bid, draw_id: drawId, upfront_pct: o('upfront'), trailing_pct: o('trailing') };
+  if (!bid) toDeal(id, { err: 'Pick a broker' });
+  if ([row.upfront_pct, row.trailing_pct].some((v) => v != null && !(v >= 0 && v < 1))) toDeal(id, { err: 'Commission rates must be between 0% and 100%' });
+  const r = await sb.from('deal_brokers').insert(row);
+  if (r.error) toDeal(id, { err: /deal_brokers_one/.test(r.error.message) ? 'That broker is already on this deal for that line or draw. Remove it first to change its rates.' : r.error.message });
+  revalidatePath(`/admin/accounts/${id}`); toDeal(id, { ok: 'Broker added' });
+}
+
+// Takes a broker off a deal (or off one draw). Refused once upfront commission was paid on a draw it covers:
+// request a chargeback first, so the books still show why it was paid.
+export async function removeDealBroker(fd) {
+  const { sb } = await syndOnly();
+  const id = fd.get('account_id');
+  const { data: row } = await sb.from('deal_brokers').select('*').eq('id', fd.get('deal_broker_id')).eq('account_id', id).maybeSingle();
+  if (!row) toDeal(id, { err: 'That broker is no longer on this deal' });
+  const { data: draws } = await sb.from('draws').select('id').eq('account_id', id);
+  const covered = row.draw_id ? [row.draw_id] : (draws || []).map((d) => d.id);
+  if (covered.length) {
+    const { data: paid } = await sb.from('broker_payments').select('amount,kind,status').eq('broker_id', row.broker_id).in('draw_id', covered);
+    const net = (paid || []).reduce((t, p) => t + (p.kind === 'upfront' && p.status === 'done' ? Number(p.amount) : p.kind === 'chargeback' && p.status === 'approved' ? -Number(p.amount) : 0), 0);
+    if (net > 0.004) toDeal(id, { err: `Upfront commission of $${net.toFixed(2)} was already paid to this broker on this deal. Request a chargeback under Syndication \u2192 Brokers first, then remove them.` });
+  }
+  const r = await sb.from('deal_brokers').delete().eq('id', row.id);
   if (r.error) toDeal(id, { err: r.error.message });
-  revalidatePath(`/admin/accounts/${id}`); toDeal(id, { ok: 'Broker saved' });
+  revalidatePath(`/admin/accounts/${id}`); toDeal(id, { ok: 'Broker removed from the deal' });
 }
 
 // Adds a syndicator's share of the whole line (every draw, including future ones) or of one draw. Total on any draw can't pass 100%.
