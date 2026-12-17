@@ -106,3 +106,18 @@ test('investor ledger: share of each collection, fee, payouts and a running bala
   assert.equal(L.totals.withdrawals, 400);
   assert.equal(L.totals.balance, 90);   // 490 net kept, the bounced 490 in and out, less the 400 payout
 });
+
+import { payWeek, payoutByDeal } from '../lib/syndication.mjs';
+test('pay week: Wednesday pay day, collections through the Friday before', () => {
+  assert.deepEqual(payWeek('2026-12-17'), { pay: '2026-12-23', weekEnding: '2026-12-18' }); // Thursday -> next Wednesday
+  assert.deepEqual(payWeek('2026-12-23'), { pay: '2026-12-23', weekEnding: '2026-12-18' }); // Wednesday stays
+});
+test('payout by deal: period net per deal', () => {
+  const now = [{ syndicatorId: 'S', accountId: 'a', dealId: 'LOC-1', name: 'A', gross: 300, fee: 30, trailing: 0, net: 270 },
+    { syndicatorId: 'S', accountId: 'b', dealId: 'LOC-2', name: 'B', gross: 100, fee: 10, trailing: 0, net: 90 },
+    { syndicatorId: 'X', accountId: 'a', dealId: 'LOC-1', name: 'A', gross: 999, fee: 0, trailing: 0, net: 999 }];
+  const before = [{ syndicatorId: 'S', accountId: 'a', dealId: 'LOC-1', name: 'A', gross: 200, fee: 20, trailing: 0, net: 180 },
+    { syndicatorId: 'S', accountId: 'b', dealId: 'LOC-2', name: 'B', gross: 100, fee: 10, trailing: 0, net: 90 }];
+  const r = payoutByDeal(now, before, 'S');
+  assert.equal(r.length, 1); assert.equal(r[0].dealId, 'LOC-1'); assert.equal(r[0].net, 90);
+});
