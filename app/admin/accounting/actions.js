@@ -353,3 +353,18 @@ export async function saveBounceSettings(fd) {
   const r = await sb.from('ach_settings').update({ bounce_emails: raw.join(', ') || null }).eq('id', 1);
   go('settings', r.error ? { err: r.error.message } : { ok: 'Bounce report recipients saved' });
 }
+
+// Records broker commissions as paid (wire, check, or ACH sent outside the portal). item = brokerId|kind|drawId|amount.
+export async function markCommissionsPaid(fd) {
+  const { sb } = await acctOnly();
+  const back = String(fd.get('back') || '/admin/accounting?tab=commissions'), to = (m) => redirect(`${back.startsWith('/admin/accounting') ? back : '/admin/accounting?tab=commissions'}&${new URLSearchParams(m)}`);
+  const date = fd.get('pay_date'), ref = String(fd.get('ref') || '').trim().slice(0, 80) || null;
+  if (!isDate(date)) to({ err: 'Enter the date paid' });
+  const rows = fd.getAll('item').map((v) => String(v).split('|')).filter((x) => x.length === 4 && Number(x[3]) > 0)
+    .map(([broker_id, kind, draw_id, amount]) => ({ broker_id, kind: kind === 'trailing' ? 'trailing' : 'upfront', draw_id: kind === 'trailing' ? null : draw_id || null, amount: Math.round(Number(amount) * 100) / 100, pay_date: date, ref, status: 'done', note: 'Paid from Accounting → Broker commissions' }));
+  if (!rows.length) to({ err: 'Tick at least one commission' });
+  const { error } = await sb.from('broker_payments').insert(rows);
+  if (error) to({ err: error.message });
+  revalidatePath('/admin/accounting'); revalidatePath('/admin/syndication');
+  to({ ok: `${rows.length} commission payment${rows.length === 1 ? '' : 's'} recorded, ${rows.reduce((t, r) => t + r.amount, 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' })}` });
+}

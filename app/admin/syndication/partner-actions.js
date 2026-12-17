@@ -113,7 +113,7 @@ export async function buildPartnerAch(_prev, fd) {
     await sb.from('ach_settings').update({ next_trace: f.nextSeq }).eq('id', 1);
     for (const e of sEntries) await sb.from('payouts').update({ status: 'paid', paid_date: eff, trace: e.trace, ref: 'ACH ' + e.trace, ach_file_id: file.id }).eq('id', e.payout.id);
     for (const e of bEntries) await sb.from('broker_payments').insert({ broker_id: e.item.broker_id, kind: e.item.kind, draw_id: e.item.draw_id, amount: e.item.amount, pay_date: eff, trace: e.trace, ref: 'ACH ' + e.trace, ach_file_id: file.id });
-    revalidatePath('/admin/syndication');
+    revalidatePath('/admin/syndication'); revalidatePath('/admin/accounting');
     return { ok: `ACH file built: ${f.totals.count} credit${f.totals.count === 1 ? '' : 's'}, $${f.totals.credit.toFixed(2)}. Payouts are marked paid and commissions recorded.`, file: f.text, name: `ACH-partners-${eff}.txt`,
       totals: f.totals };
   } catch (e) { return { error: errMsg(e) }; }

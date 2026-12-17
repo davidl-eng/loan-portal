@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { MorningReports } from './morning';
 import { WeeklyPayouts } from './payouts';
+import { Commissions } from './commissions';
 import { BankAccountImport } from './banks';
 import { redirect } from 'next/navigation';
 import { staffOnly } from '../guard';
@@ -14,7 +15,7 @@ import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch } from '
 import { ConfirmButton } from '@/app/inputs';
 
 export const dynamic = 'force-dynamic';
-const TABS = [['sheet', 'Daily ACH file'], ['morning', 'Morning bank reports'], ['banks', 'Bank accounts'], ['daily', 'Daily cash report'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['payouts', 'Syndication payouts'], ['journal', 'Journal'], ['settings', 'ACH settings']];
+const TABS = [['sheet', 'Daily ACH file'], ['morning', 'Morning bank reports'], ['banks', 'Bank accounts'], ['daily', 'Daily cash report'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['payouts', 'Syndication payouts'], ['commissions', 'Broker commissions'], ['journal', 'Journal'], ['settings', 'ACH settings']];
 const Kpi = ({ l, v, s }) => <div className="card kpi"><div className="l">{l}</div><div className="v">{v}</div>{s && <div className="s">{s}</div>}</div>;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -40,6 +41,7 @@ export default async function Accounting({ searchParams }) {
   if (tab === 'morning') body = <MorningReports portalDeals={list.map(({ a }) => ({ id: a.id, dealId: a.dealId, name: a.name, nsfFee: a.nsfFee, payments: a.payments }))} />;
   if (tab === 'banks') body = await Banks({ sb, list });
   if (tab === 'payouts') body = await WeeklyPayouts({ sb, list, q, today: todayNY() });
+  if (tab === 'commissions') body = await Commissions({ sb, list, q, today: todayNY(), canPay: true });
   return (<>
     <h1>Accounting</h1>
     <div className="sub">Post actual payments and returns, build ACH files, and export to Excel. Everything here feeds the same balances customers see.</div>
