@@ -8,7 +8,7 @@ import { compute } from '@/lib/engine.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import { abaOk, dailyData, journalRows, glLines, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
 import { syndicationRows, partnerGl } from '@/lib/syndication.mjs';
-import { saveAchSettings, savePortalSettings, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch, clearNow } from './actions';
+import { saveAchSettings, savePortalSettings, saveJobSettings, sendJobNow, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch, clearNow } from './actions';
 import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch } from './client';
 import { ConfirmButton } from '@/app/inputs';
 
@@ -253,6 +253,7 @@ export async function Banks({ sb, list }) {
 
 export async function Settings({ sb, s }) {
   const [{ data: originators }, { data: brands }, { data: ps }] = await Promise.all([sb.from('ach_originators').select('*').order('code'), sb.from('brands').select('*').order('sort'), sb.from('portal_settings').select('*').eq('id', 1).maybeSingle()]);
+  const { data: runs } = await sb.from('job_runs').select('*').order('ran_at', { ascending: false }).limit(6);
   const F = ({ n, l, hint, ...p }) => <div><label>{l}</label><input name={n} defaultValue={s?.[n] || ''} {...p} />{hint && <div className="sub small">{hint}</div>}</div>;
   return (<><div className="card" style={{ maxWidth: 820, marginBottom: 16 }}><h2>Customer payments</h2>
     <p className="sub small">When a customer says they'll wire or send an ACH, the portal shows them these instructions. Accounting and underwriting staff are emailed about every customer request; add any other addresses below.</p>
@@ -260,7 +261,23 @@ export async function Settings({ sb, s }) {
       <label>Wire and ACH instructions shown to customers</label><textarea name="pay_instructions" rows={6} defaultValue={ps?.pay_instructions || ''} placeholder={'Bank: …\nABA routing: …\nAccount: …\nBeneficiary: Trueline Capital LLC\nReference: your account ID'} style={{ width: '100%' }} />
       <label>Also email these addresses (comma separated)</label><input name="notify_emails" defaultValue={s?.notify_emails || ''} placeholder="ops@trueline.capital" />
       <button className="btn" style={{ marginTop: 10 }}>Save</button></form></div>
-    return (<div className="card" style={{ maxWidth: 820 }}><h2>ACH settings</h2>
+    <div className="card" style={{ maxWidth: 820, marginBottom: 16 }}><h2>Scheduled emails</h2>
+    <p className="sub small">Sent to Accounting and Underwriting logins (and the extra addresses above), on business days, New York time. Bank holidays are skipped.</p>
+    <form action={saveJobSettings} className="grid g2">
+      <div><label>Scheduled emails</label><select name="jobs_on" defaultValue={s?.jobs_on === false ? 'no' : 'yes'}><option value="yes">On</option><option value="no">Off</option></select></div><div />
+      <div><label>Same-day ACH reminder at</label><input name="sameday_run" type="time" defaultValue={s?.sameday_run || '10:30'} /><div className="sub small">What's due today and not yet in a file, plus the steps for the other brands' sheet</div></div>
+      <div><label>Bank's same-day cut-off</label><input name="sameday_cutoff" type="time" defaultValue={s?.sameday_cutoff || '11:30'} /><div className="sub small">No reminder goes out after this</div></div>
+      <div><label>Daily cash report at</label><input name="daily_run" type="time" defaultValue={s?.daily_run || '14:00'} /><div className="sub small">Before the regular cut-off ({s?.cutoff || '14:30'})</div></div>
+      <div style={{ alignSelf: 'flex-end' }}><button className="btn p">Save</button></div>
+    </form>
+    <div className="row" style={{ gap: 8, marginTop: 10 }}>
+      <form action={sendJobNow}><input type="hidden" name="job" value="sameday" /><button className="btn s">Send the same-day reminder now</button></form>
+      <form action={sendJobNow}><input type="hidden" name="job" value="daily" /><button className="btn s">Send the daily cash report now</button></form></div>
+    {runs?.length > 0 && <table className="tight" style={{ marginTop: 10 }}><thead><tr><th>Sent</th><th>Email</th><th>Result</th></tr></thead><tbody>
+      {runs.map((r) => <tr key={r.job + r.run_date}><td>{new Date(r.ran_at).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
+        <td>{r.job === 'sameday' ? 'Same-day reminder' : 'Daily cash report'}</td><td className="small">{r.result}</td></tr>)}</tbody></table>}
+    </div>
+    <div className="card" style={{ maxWidth: 820 }}><h2>ACH settings</h2>
     <p className="sub small">From your bank's ACH (Treasury) agreement. Only Owner and Accounting can see or change these. Every change is in the audit log.</p>
     <form action={saveAchSettings} className="grid g2">
       <F n="odfi_name" l="Bank name (ODFI)" required maxLength={23} />

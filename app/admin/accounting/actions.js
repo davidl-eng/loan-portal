@@ -261,3 +261,21 @@ export async function importBankAccounts(rows) {
   revalidatePath('/admin/accounting');
   return { ok: `Saved ${saved} bank account${saved === 1 ? '' : 's'}.`, bad };
 }
+
+// Scheduled emails: on/off, times (New York), and a "send it now" test.
+export async function saveJobSettings(fd) {
+  const { sb } = await acctOnly();
+  const t = (k, d) => { const v = String(fd.get(k) || '').trim(); return /^\d{1,2}:\d{2}$/.test(v) ? v.padStart(5, '0') : d; };
+  const row = { jobs_on: fd.get('jobs_on') !== 'no', sameday_run: t('sameday_run', '10:30'), sameday_cutoff: t('sameday_cutoff', '11:30'), daily_run: t('daily_run', '14:00') };
+  if (row.sameday_run >= row.sameday_cutoff) go('settings', { err: 'The same-day reminder has to go out before the same-day cut-off.' });
+  const { error } = await sb.from('ach_settings').update(row).eq('id', 1);
+  go('settings', error ? { err: error.message } : { ok: 'Scheduled emails saved' });
+}
+export async function sendJobNow(fd) {
+  const { sb } = await acctOnly();
+  const { JOBS } = await import('@/lib/jobs'); const job = String(fd.get('job'));
+  if (!JOBS[job]) go('settings', { err: 'Unknown email' });
+  const { data: s } = await sb.from('ach_settings').select('*').eq('id', 1).maybeSingle();
+  let r; try { r = await JOBS[job](sb, todayNY(), s); } catch (e) { go('settings', { err: errMsg(e) }); }
+  go('settings', { ok: `${job === 'sameday' ? 'Same-day reminder' : 'Daily cash report'}: ${r}` });
+}
