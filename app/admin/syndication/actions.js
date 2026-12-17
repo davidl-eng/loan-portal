@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { staffOnly } from '../guard';
 import { loadAll } from '@/lib/data';
 import { syndicationRows, payoutsFor } from '@/lib/syndication.mjs';
+import { giveLogin } from '@/lib/logins';
 
 // Owners, accounting and underwriting manage syndicators, brokers and deal shares (the database enforces the same).
 async function syndOnly() {
@@ -19,8 +20,16 @@ const toDeal = (id, m) => redirect(`/admin/accounts/${id}?${new URLSearchParams(
 // Back to the partner page the form came from (only pages inside the admin area).
 function goBack(fd) { const b = String(fd.get('back') || ''); if (b.startsWith('/admin/syndication/partner?')) redirect(b + '&ok=' + encodeURIComponent('Saved')); }
 
+// After saving a syndicator or broker: give it a portal login if asked (owners only, like the People page).
+async function loginFor(sb, profile, fd, kind, id, row) {
+  if (fd.get('login') !== 'yes') return '';
+  if (profile.role !== 'owner') return ' Only an owner can create logins; ask one to send it from the People page.';
+  const r = await giveLogin(sb, { email: row.email, role: kind, links: { [kind + '_id']: id }, full_name: row.contact || row.name });
+  return r.ok ? ` ${r.ok[0].toUpperCase() + r.ok.slice(1)}.` : ` No login: ${r.err}.`;
+}
+
 export async function saveSyndicator(fd) {
-  const { sb } = await syndOnly();
+  const { sb, profile } = await syndOnly();
   const id = fd.get('id'); const row = { name: txt(fd, 'name'), contact: txt(fd, 'contact'), email: txt(fd, 'email'), phone: txt(fd, 'phone'),
     fee_pct: pct(fd.get('fee_pct') || 0), shares_comm: fd.get('shares_comm') === 'yes', active: fd.get('active') !== 'no',
     return_type: fd.get('return_type') === 'fixed_rate' ? 'fixed_rate' : 'deal_share', return_rate: fd.get('return_rate') ? pct(fd.get('return_rate')) : null,
@@ -29,24 +38,26 @@ export async function saveSyndicator(fd) {
     funding_account_id: fd.get('funding_account_id') || null, payout_method: ['wire', 'check'].includes(fd.get('payout_method')) ? fd.get('payout_method') : 'ach', profile_notes: txt(fd, 'profile_notes') };
   if (row.return_type === 'fixed_rate' && !(row.return_rate > 0)) toPage('syndicators', { err: 'A fixed-rate investor needs an annual rate' });
   if (!row.name || !(row.fee_pct >= 0 && row.fee_pct < 1)) toPage('syndicators', { err: 'Name and a servicing fee between 0% and 100% are required' });
-  const r = id ? await sb.from('syndicators').update(row).eq('id', id) : await sb.from('syndicators').insert(row);
+  const r = id ? await sb.from('syndicators').update(row).eq('id', id).select('id').single() : await sb.from('syndicators').insert(row).select('id').single();
   if (r.error) toPage('syndicators', { err: r.error.message });
-  revalidatePath('/admin/syndication');
+  const extra = await loginFor(sb, profile, fd, 'syndicator', r.data.id, row);
+  revalidatePath('/admin/syndication'); revalidatePath('/admin/people');
   goBack(fd);
-  toPage('syndicators', { ok: `Saved ${row.name}` });
+  toPage('syndicators', { ok: `Saved ${row.name}.${extra}` });
 }
 
 export async function saveBroker(fd) {
-  const { sb } = await syndOnly();
+  const { sb, profile } = await syndOnly();
   const id = fd.get('id'); const row = { name: txt(fd, 'name'), contact: txt(fd, 'contact'), email: txt(fd, 'email'), phone: txt(fd, 'phone'),
     upfront_pct: pct(fd.get('upfront_pct') || 0), trailing_pct: pct(fd.get('trailing_pct') || 0), active: fd.get('active') !== 'no',
     payout_method: ['wire', 'check'].includes(fd.get('payout_method')) ? fd.get('payout_method') : 'ach' };
   if (!row.name || !(row.upfront_pct >= 0 && row.upfront_pct < 1) || !(row.trailing_pct >= 0 && row.trailing_pct < 1)) toPage('brokers', { err: 'Name and commission rates between 0% and 100% are required' });
-  const r = id ? await sb.from('brokers').update(row).eq('id', id) : await sb.from('brokers').insert(row);
+  const r = id ? await sb.from('brokers').update(row).eq('id', id).select('id').single() : await sb.from('brokers').insert(row).select('id').single();
   if (r.error) toPage('brokers', { err: r.error.message });
-  revalidatePath('/admin/syndication');
+  const extra = await loginFor(sb, profile, fd, 'broker', r.data.id, row);
+  revalidatePath('/admin/syndication'); revalidatePath('/admin/people');
   goBack(fd);
-  toPage('brokers', { ok: `Saved ${row.name}` });
+  toPage('brokers', { ok: `Saved ${row.name}.${extra}` });
 }
 
 // The deal's broker, and this deal's commission rates if they differ from the broker's standard ones (blank = standard).
@@ -213,4 +224,17 @@ export async function deletePartner(fd) {
   const { error } = await sb.from(kind === 'broker' ? 'brokers' : 'syndicators').delete().eq('id', id);
   if (error) toPage(tab, { err: error.message });
   revalidatePath('/admin/syndication'); toPage(tab, { ok: `${p.name} deleted` });
+}
+
+// "Send login" from the syndicator / broker lists: invites the email on file.
+export async function sendPartnerLogin(fd) {
+  const { sb, profile } = await syndOnly();
+  const kind = fd.get('kind') === 'broker' ? 'broker' : 'syndicator', tab = kind + 's';
+  if (profile.role !== 'owner') toPage(tab, { err: 'Only an owner can create logins' });
+  const { data: p } = await sb.from(tab).select('id,name,contact,email').eq('id', fd.get('id')).maybeSingle();
+  if (!p) toPage(tab, { err: 'Not found' });
+  if (!p.email) toPage(tab, { err: `Add an email for ${p.name} first (Edit)` });
+  const r = await giveLogin(sb, { email: p.email, role: kind, links: { [kind + '_id']: p.id }, full_name: p.contact || p.name });
+  revalidatePath('/admin/people');
+  toPage(tab, r.ok ? { ok: `${p.name}: ${r.ok}` } : { err: `${p.name}: ${r.err}` });
 }

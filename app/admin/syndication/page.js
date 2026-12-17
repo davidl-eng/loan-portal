@@ -3,7 +3,7 @@ import { staffOnly } from '../guard';
 import { loadAll } from '@/lib/data';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import { syndicationRows, totalsBy, payoutsFor, suggestFloat, brokerLedger } from '@/lib/syndication.mjs';
-import { deletePartner, saveSyndicator, saveBroker, savePayouts, markPayoutPaid, deletePayout, recordContribution, saveSyndSettings, requestFloatFee, requestChargeback, decide, payBroker } from './actions';
+import { deletePartner, sendPartnerLogin, saveSyndicator, saveBroker, savePayouts, markPayoutPaid, deletePayout, recordContribution, saveSyndSettings, requestFloatFee, requestChargeback, decide, payBroker } from './actions';
 import { Money } from '@/app/inputs';
 import { ConfirmButton } from '@/app/inputs';
 import { Pct } from '@/app/inputs';
@@ -26,6 +26,8 @@ export default async function Syndication({ searchParams }) {
   const [list, { data: synds }, { data: brokers }, { data: parts }, { data: payouts }, { data: contribs }, { data: floats }, { data: bpays }, { data: settings }, { data: funding }] = await Promise.all([loadAll(sb), sb.from('syndicators').select('*').order('name'), sb.from('brokers').select('*').order('name'), sb.from('participations').select('*'),
     sb.from('payouts').select('*').order('week_ending', { ascending: false }), sb.from('contribution_payments').select('*').order('pay_date', { ascending: false }), sb.from('float_fees').select('*').order('created_at', { ascending: false }),
     sb.from('broker_payments').select('*').order('created_at', { ascending: false }), sb.from('syndication_settings').select('*').eq('id', 1).maybeSingle(), sb.from('funding_accounts').select('*').order('name')]);
+  const { data: logs } = await sb.from('profiles').select('email,role,syndicator_id,broker_id').or('syndicator_id.not.is.null,broker_id.not.is.null');
+  const loginOf = {}; for (const l of logs || []) if (l.role) loginOf[l.syndicator_id || l.broker_id] = l.email;
   const today = todayNY(); const week = /^\d{4}-\d{2}-\d{2}$/.test(q.week || '') ? q.week : lastFriday(today);
   const sName = Object.fromEntries((synds || []).map((x) => [x.id, x.name])), bName = Object.fromEntries((brokers || []).map((x) => [x.id, x.name]));
   const pendingFloat = (floats || []).filter((f) => f.status === 'pending'), pendingCb = (bpays || []).filter((p) => p.kind === 'chargeback' && p.status === 'pending');
@@ -38,6 +40,7 @@ export default async function Syndication({ searchParams }) {
     <div><label>Servicing fee %</label><Pct name="fee_pct" defaultValue={((s.fee_pct ?? 0.02) * 100).toFixed(2)} /><div className="sub small">Kept from what they collect</div></div>
     <div><label>Funds their share of broker commission</label><select name="shares_comm" defaultValue={s.shares_comm === false ? 'no' : 'yes'}><option value="yes">Yes: commission pulled upfront with the draw</option><option value="no">No: we carry their part</option></select></div>
     {s.id && <div><label>Status</label><select name="active" defaultValue={s.active === false ? 'no' : 'yes'}><option value="yes">Active</option><option value="no">Inactive</option></select></div>}
+    {isOwner && !loginOf[s.id] && <div style={{ gridColumn: '1 / -1' }}><label className="row" style={{ gap: 8, fontWeight: 400 }}><input type="checkbox" name="login" value="yes" defaultChecked={!s.id} style={{ width: 'auto' }} /> Give them a portal login (an invitation goes to the email above; they'll also appear on the People page)</label></div>}
     <div style={{ alignSelf: 'end' }}><button className="btn p">{s.id ? 'Save' : 'Add syndicator'}</button></div></form>;
   const Brk = ({ b = {} }) => <form action={saveBroker} className="f2" style={{ marginTop: 10 }}>{b.id && <input type="hidden" name="id" value={b.id} />}
     <div><label>Name</label><input name="name" required defaultValue={b.name || ''} /></div><div><label>Contact</label><input name="contact" defaultValue={b.contact || ''} /></div>
@@ -45,6 +48,7 @@ export default async function Syndication({ searchParams }) {
     <div><label>Upfront commission %</label><Pct name="upfront_pct" defaultValue={((b.upfront_pct ?? 0) * 100).toFixed(2)} /><div className="sub small">Of each draw, paid at funding</div></div>
     <div><label>Trailing commission %</label><Pct name="trailing_pct" defaultValue={((b.trailing_pct ?? 0) * 100).toFixed(2)} /><div className="sub small">Of cleared collections</div></div>
     {b.id && <div><label>Status</label><select name="active" defaultValue={b.active === false ? 'no' : 'yes'}><option value="yes">Active</option><option value="no">Inactive</option></select></div>}
+    {isOwner && !loginOf[b.id] && <div style={{ gridColumn: '1 / -1' }}><label className="row" style={{ gap: 8, fontWeight: 400 }}><input type="checkbox" name="login" value="yes" defaultChecked={!b.id} style={{ width: 'auto' }} /> Give them a portal login (an invitation goes to the email above; they'll also appear on the People page)</label></div>}
     <div style={{ alignSelf: 'end' }}><button className="btn p">{b.id ? 'Save' : 'Add broker'}</button></div></form>;
   const brokerOf = Object.fromEntries((brokers || []).map((b) => [b.id, b]));
   const byB = {}; for (const d of draws) if (d.a.brokerId) { const t = (byB[d.a.brokerId] ||= { deals: new Set(), drawn: 0, comm: 0, trailing: 0 }); t.deals.add(d.a.id); t.drawn += d.d.amount; t.comm += d.comm; t.trailing += d.trailing; }
@@ -62,7 +66,7 @@ export default async function Syndication({ searchParams }) {
 
     {tab === 'syndicators' && <div className="grid" style={{ marginTop: 14 }}>
       <div className="card" style={{ overflowX: 'auto' }}><table className="tight"><thead><tr><th>Syndicator</th><th className="num">Fee</th><th>Commission</th><th className="num">Draws</th><th className="num">Contributed</th><th className="num">RTR outstanding</th><th className="num">Collected</th><th className="num">Net to them</th><th className="num">Cash on cash</th><th /></tr></thead><tbody>
-        {(synds || []).map((s) => { const t = byS[s.id] || {}; return <tr key={s.id}><td><Link href={`/admin/syndication/partner?kind=syndicator&id=${s.id}`}><b>{s.name}</b></Link>{!s.active && <span className="tag warn" style={{ marginLeft: 6 }}>inactive</span>}<div className="sub small">{[s.contact, s.email].filter(Boolean).join(' · ')}</div></td>
+        {(synds || []).map((s) => { const t = byS[s.id] || {}; return <tr key={s.id}><td><Link href={`/admin/syndication/partner?kind=syndicator&id=${s.id}`}><b>{s.name}</b></Link>{!s.active && <span className="tag warn" style={{ marginLeft: 6 }}>inactive</span>}<div className="sub small">{[s.contact, s.email].filter(Boolean).join(' · ')}</div><Login kind="syndicator" p={s} email={loginOf[s.id]} isOwner={isOwner} /></td>
           <td className="num">{pc(s.fee_pct)}</td><td className="small">{s.shares_comm ? 'Funds share' : 'We carry'}</td><td className="num">{t.n || 0}</td><td className="num">{money(t.contribution || 0)}</td><td className="num">{money(t.outstanding || 0)}</td>
           <td className="num">{money(t.gross || 0)}</td><td className="num">{money(t.net || 0)}</td><td className="num">{t.contribution ? (t.net / t.contribution).toFixed(2) + '×' : '—'}</td>
           <td className="nw"><Link className="btn s p" href={`/admin/syndication/partner?kind=syndicator&id=${s.id}`}>Open</Link> {canEdit && <Link className="btn s" href={`/admin/syndication?tab=syndicators&edit=${s.id}`}>Edit</Link>} {isOwner && <Del kind="syndicator" id={s.id} name={s.name} n={t.n || 0} />}</td></tr>; })}
@@ -72,7 +76,7 @@ export default async function Syndication({ searchParams }) {
 
     {tab === 'brokers' && !q.broker && <div className="grid" style={{ marginTop: 14 }}>
       <div className="card" style={{ overflowX: 'auto' }}><table className="tight"><thead><tr><th>Broker</th><th className="num">Upfront</th><th className="num">Trailing</th><th className="num">Deals</th><th className="num">Drawn</th><th className="num">Upfront earned</th><th className="num">Trailing earned</th><th /></tr></thead><tbody>
-        {(brokers || []).map((b) => { const t = byB[b.id]; return <tr key={b.id}><td><Link href={`/admin/syndication/partner?kind=broker&id=${b.id}`}><b>{b.name}</b></Link>{!b.active && <span className="tag warn" style={{ marginLeft: 6 }}>inactive</span>}<div className="sub small">{[b.contact, b.email].filter(Boolean).join(' · ')}</div></td>
+        {(brokers || []).map((b) => { const t = byB[b.id]; return <tr key={b.id}><td><Link href={`/admin/syndication/partner?kind=broker&id=${b.id}`}><b>{b.name}</b></Link>{!b.active && <span className="tag warn" style={{ marginLeft: 6 }}>inactive</span>}<div className="sub small">{[b.contact, b.email].filter(Boolean).join(' · ')}</div><Login kind="broker" p={b} email={loginOf[b.id]} isOwner={isOwner} /></td>
           <td className="num">{pc(b.upfront_pct)}</td><td className="num">{pc(b.trailing_pct)}</td><td className="num">{t ? t.deals.size : 0}</td><td className="num">{money(t?.drawn || 0)}</td><td className="num">{money(t?.comm || 0)}</td><td className="num">{money(t?.trailing || 0)}</td>
           <td className="nw"><Link className="btn s p" href={`/admin/syndication/partner?kind=broker&id=${b.id}`}>Open</Link> <Link className="btn s" href={`/admin/syndication?tab=brokers&broker=${b.id}`}>Commissions</Link> {canEdit && <Link className="btn s" href={`/admin/syndication?tab=brokers&edit=${b.id}`}>Edit</Link>} {isOwner && <Del kind="broker" id={b.id} name={b.name} n={t ? t.deals.size : 0} />}</td></tr>; })}
         {!brokers?.length && <tr><td colSpan={8} className="empty">No brokers yet.</td></tr>}</tbody></table></div>
@@ -226,4 +230,11 @@ export function BrokerLedger({ b, draws, bpays, canEdit, today }) {
 function Del({ kind, id, name, n }) {
   return <form action={deletePartner} style={{ display: 'inline' }}><input type="hidden" name="kind" value={kind} /><input type="hidden" name="id" value={id} />
     <ConfirmButton className="btn s d" message={`Delete ${name}?` + (n ? ` This also removes ${kind === 'broker' ? 'it from' : 'its shares in'} ${n} ${kind === 'broker' ? 'deal' : 'draw'}${n === 1 ? '' : 's'}.` : '') + ' Its bank details, documents and portal login access are removed too. This cannot be undone.'}>Delete</ConfirmButton></form>;
+}
+
+// Portal login status for a syndicator or broker, with a button to send one.
+function Login({ kind, p, email, isOwner }) {
+  if (email) return <div className="small"><Link href="/admin/people"><span className="tag ok">Login</span></Link> <span className="sub">{email}</span></div>;
+  return <div className="small"><span className="tag warn">No login</span>{isOwner && <form action={sendPartnerLogin} style={{ display: 'inline', marginLeft: 6 }}><input type="hidden" name="kind" value={kind} /><input type="hidden" name="id" value={p.id} />
+    <button className="btn s" disabled={!p.email} title={p.email ? '' : 'Add an email first'}>Send login</button></form>}</div>;
 }

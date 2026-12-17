@@ -28,6 +28,13 @@ export async function invite(fd) {
   const full_name = String(fd.get('full_name') || '').trim() || null;
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) back({ err: 'Enter a valid email' });
   if (!ROLE_LABELS[role]) back({ err: 'Choose a role' });
+  // "+ New syndicator / broker": create the record on the Syndication page too, so both lists stay in step
+  const lk = role + '_id';
+  if (['syndicator', 'broker'].includes(role) && fd.get(lk) === 'new') {
+    const { data: rec, error } = await sb.from(role + 's').insert({ name: full_name || email, contact: full_name, email }).select('id').single();
+    if (error) back({ err: `Couldn't create the ${role}: ${error.message}` });
+    fd.set(lk, rec.id);
+  }
   const l = links(fd, role);
   const admin = supabaseAdmin();
   if (!admin) back({ err: 'Invitations are not switched on yet: the SUPABASE_SECRET_KEY setting is missing in Vercel.' });

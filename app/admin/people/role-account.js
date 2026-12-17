@@ -11,7 +11,7 @@ export default function RoleAccount({ accounts, syndicators = [], brokers = [], 
   const l = LINK[r]; const opts = r === 'customer' ? accounts.map((a) => [a.id, `${a.deal_id} · ${a.name}`]) : r === 'syndicator' ? syndicators.map((s) => [s.id, s.name]) : brokers.map((b) => [b.id, b.name]);
   const cur = r === 'customer' ? accountId : r === 'syndicator' ? syndicatorId : brokerId;
   const linkSel = l && <select key={r} name={l[0]} required defaultValue={cur || ''} style={compact ? { width: 'auto', maxWidth: 220 } : undefined}>
-    <option value="" disabled>{l[2]}</option>{opts.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>;
+    <option value="" disabled>{l[2]}</option>{!compact && r !== 'customer' && <option value="new">+ New {r} (from the name and email above)</option>}{opts.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>;
   if (compact) return <>{roleSel}{linkSel}</>;
   return <><div><label>Access</label>{roleSel}</div>{linkSel && <div><label>{l[1]}</label>{linkSel}</div>}</>;
 }
