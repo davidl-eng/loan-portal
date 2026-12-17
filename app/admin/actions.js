@@ -361,3 +361,41 @@ export async function undoRequest(fd) {
   const { error } = await sb.from('requests').update({ status: 'pending', decided_by: null, decided_at: null, payment_id: null }).eq('id', q.id);
   back(id, error ? { err: error.message } : { ok: `Undone: the request is waiting again${q.payment_id ? ' and the queued debit was removed' : ''}.` });
 }
+
+// ---------- debit instructions (permanent; see migration 0022) ----------
+const INSTR_ROLES = ['owner', 'accounting', 'underwriting', 'servicing'];
+export async function addInstruction(fd) {
+  const { sb, profile } = await staffOnly();
+  const id = fd.get('account_id'), to = (m) => redirect(`/admin/accounts/${id}?${new URLSearchParams(m)}#instructions`);
+  if (!INSTR_ROLES.includes(profile.role)) to({ err: 'Only owner, accounting, underwriting or servicing can give debit instructions' });
+  const kind = fd.get('kind'), start = fd.get('start'), note = String(fd.get('note') || '').trim().slice(0, 500);
+  let end = fd.get('end') || null; const amount = n(fd.get('amount')), count = Number(fd.get('count') || 0);
+  if (!['skip', 'amount', 'extra'].includes(kind)) to({ err: 'Pick an instruction' });
+  if (!isDate(start)) to({ err: 'Enter the date it starts (or the debit date)' });
+  if (!note) to({ err: 'Write the reason or the instruction as it was given' });
+  if (end && !isDate(end)) to({ err: 'Bad through date' });
+  if (end && end < start) to({ err: 'The through date is before the start date' });
+  if (kind === 'skip' && !end) {
+    if (count > 0) { // the count-th payment date from the start, on the schedule as it stands
+      const r = await loadOne(sb, id); const ds = [...new Set(r.c.inst.map((i) => i.date).filter((d) => d >= start))].sort();
+      if (!ds.length) to({ err: 'No payments are scheduled from that date' }); end = ds[Math.min(count, ds.length) - 1];
+    } else end = start;
+  }
+  if (['amount', 'extra'].includes(kind) && !(amount > 0)) to({ err: 'Enter the amount' });
+  if (kind === 'extra') end = null;
+  const row = { account_id: id, kind, start_date: start, end_date: end, amount: ['amount', 'extra'].includes(kind) ? Math.round(amount * 100) / 100 : null,
+    payment_id: fd.get('payment_id') || null, note, requested_by: profile.id };
+  const { error } = await sb.from('debit_instructions').insert(row);
+  if (error) to({ err: error.message });
+  revalidatePath(`/admin/accounts/${id}`);
+  to({ ok: kind === 'skip' ? `Payments skipped ${start}${end !== start ? ` to ${end}` : ''}; the schedule and the debit list are updated` : kind === 'amount' ? 'Payment amount changed; the schedule and the debit list are updated' : `One-time debit added for ${start}` });
+}
+export async function cancelInstruction(fd) {
+  const { sb, profile } = await staffOnly();
+  const id = fd.get('account_id'), to = (m) => redirect(`/admin/accounts/${id}?${new URLSearchParams(m)}#instructions`);
+  if (!INSTR_ROLES.includes(profile.role)) to({ err: 'Only owner, accounting, underwriting or servicing can cancel debit instructions' });
+  const note = String(fd.get('note') || '').trim().slice(0, 500); if (!note) to({ err: 'Say why it is cancelled' });
+  const { error } = await sb.from('debit_instructions').insert({ account_id: id, kind: 'cancel', cancels: fd.get('id'), note, requested_by: profile.id });
+  if (error) to({ err: error.message });
+  revalidatePath(`/admin/accounts/${id}`); to({ ok: 'Instruction cancelled; the schedule is back as if it had not been given' });
+}

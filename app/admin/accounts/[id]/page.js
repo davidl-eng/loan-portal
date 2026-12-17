@@ -11,6 +11,7 @@ import { addDraw, addPayment, addFee, setPaymentStatus, markDisbursed, setStatus
 import { Money, Pct, RateTermFactor, ConfirmButton } from '@/app/inputs';
 import BankCard from './bank';
 import SyndicationCard from './syndication';
+import Instructions from './instructions';
 import DealInfoDocs from './docs';
 import Returns from './returns';
 import OpenHash from '@/app/open-hash';
@@ -28,7 +29,7 @@ export default async function Account({ params, searchParams }) {
   const { a, c, requests, offers } = r; const today = todayNY();
   const Hidden = () => <input type="hidden" name="account_id" value={a.id} />;
   const edit = (href) => <Link className="btn s" href={href}>Edit</Link>;
-  const payActions = (p) => p.status === 'reversed' ? <Link className="btn s" href={`/admin/accounts/${a.id}/payments/${p.id}`}>View</Link> : <span className="row" style={{ gap: 4 }}>{edit(`/admin/accounts/${a.id}/payments/${p.id}`)}{payStatus(p)}</span>;
+  const payActions = (p) => p.status === 'reversed' ? <Link className="btn s" href={`/admin/accounts/${a.id}/payments/${p.id}`}>View</Link> : <span className="row" style={{ gap: 4 }}>{edit(`/admin/accounts/${a.id}/payments/${p.id}`)}{payStatus(p)}{p.status === 'returned' && <Link className="btn s" href={`/admin/accounts/${a.id}?bounce=${p.id}#instructions`}>Instructions</Link>}</span>;
   const payStatus = (p) => p.status === 'pending' ? (
     <span className="row" style={{ gap: 4 }}>
       <form action={setPaymentStatus}><Hidden /><input type="hidden" name="payment_id" value={p.id} /><input type="hidden" name="status" value="cleared" /><button className="btn s">Cleared</button></form>
@@ -87,6 +88,8 @@ export default async function Account({ params, searchParams }) {
 
     <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'draw')}s</h2><DrawTable a={a} c={c} staff actions={drawActions} /></div>
     <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'payments')}</h2><PaymentTable a={a} c={c} staff actions={payActions} /></div>
+    <details className="card fold" id="instructions" open={!!q.bounce || (a.changes || []).length > 0} style={{ marginTop: 12 }}><summary><b>Debit instructions</b><span className="sub small"> · {(a.changes || []).length ? `${a.changes.length} active` : 'skip, change or add a debit'}</span></summary>
+      <div className="unbox" style={{ marginTop: 10 }}><Instructions sb={sb} a={a} c={c} bounce={q.bounce} today={today} canAdd={['owner', 'accounting', 'underwriting', 'servicing'].includes(profile.role)} /></div></details>
     <Fold title="Paydown offers" id="offers" sub={(() => { const o = offers.filter((x) => ['offered', 'accepted'].includes(x.status)); return o.length ? `${o.filter((x) => x.status === 'offered').length} waiting on the client, ${o.filter((x) => x.status === 'accepted').length} confirmed` : 'write up a discount agreed with the client'; })()}>
       <div className="sub small">After you agree a paydown with the client (by phone or email), write it here. They see it in their portal and confirm it, choosing how they'll pay. When the money arrives, record it as a paydown on the same draw and click Apply to credit the discount.</div>
       {offers.length > 0 && <table className="tight" style={{ marginTop: 8 }}><thead><tr><th>Written</th><th>Applies to</th><th className="num">Client pays</th><th className="num">Discount</th><th>Effect</th><th>Pay by</th><th>Status</th><th /></tr></thead><tbody>

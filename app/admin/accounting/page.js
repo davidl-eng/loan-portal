@@ -94,7 +94,7 @@ export async function Daily({ sb, q, list, s }) {
           <table><thead><tr><th /><th>Deal ID</th><th>Deal</th><th>Type</th><th>Bank</th><th className="num">Amount</th></tr></thead><tbody>
             {debits.map((d) => <tr key={d.id}><td><input type="checkbox" name="ids" value={d.id} defaultChecked={d.okBank} style={{ width: 'auto' }} /><input type="hidden" name={'amt_' + d.id} value={d.debit} /></td>
               <td className="mono">{d.dealId}</td><td>{d.name}</td>
-              <td>Debit <span className="small sub">{d.sched > 0.004 ? money(d.sched) + ' scheduled' : ''}{inc && d.past + d.fees > 0.004 ? (d.sched > 0.004 ? ' + ' : '') + money(Math.round((d.past + d.fees) * 100) / 100) + ' past due/fees' : ''}</span></td>
+              <td>Debit <span className="small sub">{d.sched > 0.004 ? money(d.sched) + ' scheduled' : ''}{inc && d.past + d.fees > 0.004 ? (d.sched > 0.004 ? ' + ' : '') + money(Math.round((d.past + d.fees) * 100) / 100) + ' past due/fees' : ''}{d.instr ? <div className="small" style={{ color: 'var(--accent, #2457c5)' }}>{d.instr}</div> : null}</span></td>
               <td>{d.okBank ? d.bank : <span className="tag bad">No valid bank account</span>}</td><td className="num">{money(d.debit)}</td></tr>)}
             {R.deals.flatMap((d) => d.credits.map((x) => <tr key={x.drawId}><td /><td className="mono">{d.dealId}</td><td>{d.name}</td><td>Credit · Draw {x.n}</td><td>{d.okBank ? d.bank : <span className="tag bad">No valid bank account</span>}</td><td className="num">−{money(x.net)}</td></tr>))}
             {!debits.length && !S('credit') && <tr><td colSpan={6} className="empty">Nothing to initiate for this date.</td></tr>}
