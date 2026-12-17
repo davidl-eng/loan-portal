@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { sendBounceReport } from './actions';
 import { BankImport } from './client';
-import { parseRemittance, parseReturns, buildImport, importCsv, bounceEmailRows, namesFromSheet, parseManual, bizAdd } from '@/lib/bankreports.mjs';
+import { parseRemittance, parseReturns, buildImport, importCsv, bounceEmailRows, namesFromSheet, parseManual, bizAdd, bounceTable, codeColor } from '@/lib/bankreports.mjs';
 import { ExcelButton } from './client';
 
 // Everything here runs in the browser: the bank reports are read on this computer and never uploaded.
@@ -63,11 +63,7 @@ export function MorningReports({ portalDeals = [] }) {
   const when = (iso) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' });
 
   const copyEmail = async () => {
-    const H = ['Return Date:', 'ID Number:', 'Deal Name:', 'Funder:', 'Amount:', 'Effec Entry Date:', 'Return Code:', 'Account:', 'Company:', 'Debit Type:', 'Notes'];
-    const cells = email.map((r, i) => [us(r.returnDate), r.id, r.name, r.funder, money(r.amount), us(r.effective), r.code, r.account, r.company, r.debitType, notes[keyOf(r, i)] || '']);
-    const td = 'style="border:1px solid #999;padding:3px 6px;font:13px Arial"';
-    const html = `<table style="border-collapse:collapse"><tr>${H.map((h) => `<th ${td.replace('"border', '"background:#dde6f3;border')}>${esc(h)}</th>`).join('')}</tr>${cells.map((c) => `<tr>${c.map((v) => `<td ${td}>${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;
-    const text = [H, ...cells].map((r) => r.join('\t')).join('\n');
+    const { html, text } = bounceTable(email.map((r, i) => ({ ...r, note: notes[keyOf(r, i)] || '' })));
     try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]); }
     catch { await navigator.clipboard.writeText(text); }
     setCopied('Copied. Paste it into the email to the underwriters.'); setTimeout(() => setCopied(''), 4000);
@@ -120,7 +116,7 @@ export function MorningReports({ portalDeals = [] }) {
         <p className="small">This report emails itself to the bounce report list (ACH settings) and each deal's underwriter as soon as the Return Item report is loaded, once per report. Type notes in the last column (e.g. "Paused on 12/10"); they're included when you copy, export or click Send again.</p>
         <table className="tight"><thead><tr><th>Return date</th><th>ID number</th><th>Deal name</th><th>Funder</th><th className="num">Amount</th><th>Effective</th><th>Return code</th><th>Account</th><th>Company</th><th>Debit type</th><th>Notes</th></tr></thead><tbody>
           {email.map((r, i) => <tr key={keyOf(r, i)} style={r.flag ? { background: "var(--warnbg)" } : undefined}><td className="nw">{us(r.returnDate)}</td><td className="nw mono">{r.id}</td><td>{r.name}</td><td className="small">{r.funder}</td><td className="num">{money(r.amount)}</td><td className="nw">{us(r.effective)}</td>
-            <td className="small">{r.code}</td><td className="mono nw">{r.account}</td><td className="small">{r.company}</td><td className="small">{r.debitType}</td>
+            <td className="small" style={{ background: codeColor(r.code) }}>{r.code}</td><td className="mono nw">{r.account}</td><td className="small">{r.company}</td><td className="small">{r.debitType}</td>
             <td><input value={notes[keyOf(r, i)] || ''} onChange={(e) => setNotes({ ...notes, [keyOf(r, i)]: e.target.value })} style={{ minWidth: 180 }} /></td></tr>)}
           {!email.length && <tr><td colSpan={11} className="empty">{rets ? 'No returns in this report.' : 'Load the Return Item Report to build the bounce email.'}</td></tr>}
         </tbody></table>

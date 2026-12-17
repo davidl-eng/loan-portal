@@ -304,13 +304,11 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const emailsIn = (s) => String(s || '').split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => EMAIL_RE.test(e));
 const usD = (iso) => (iso ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}` : '');
 const usd = (n) => '$' + Math.abs(Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const BH = ['Return Date:', 'ID Number:', 'Deal Name:', 'Funder:', 'Amount:', 'Effec Entry Date:', 'Return Code:', 'Account:', 'Company:', 'Debit Type:', 'Notes'];
+import { bounceTable } from '@/lib/bankreports.mjs';
 function bounceHtml(rows, reportDate, intro) {
-  const td = 'style="border:1px solid #999;padding:3px 6px;font:13px Arial"', th = td.replace('"border', '"background:#dde6f3;border');
-  const cells = rows.map((r) => [usD(r.returnDate), r.id, r.name, r.funder, usd(r.amount), usD(r.effective), r.code, r.account, r.company, r.debitType, r.note || '']);
-  const html = `<div style="font-family:Arial,sans-serif;color:#1b2430"><p>${escHtml(intro)}</p><table style="border-collapse:collapse"><tr>${BH.map((h) => `<th ${th}>${escHtml(h)}</th>`).join('')}</tr>${cells.map((c) => `<tr>${c.map((v) => `<td ${td}>${escHtml(v)}</td>`).join('')}</tr>`).join('')}</table><p style="color:#667085;font-size:12px">Sent by the Trueline Capital portal from the bank's ACH Return Item report of ${usD(reportDate)}.</p></div>`;
-  const text = [intro, '', [BH, ...cells].map((r) => r.join('\t')).join('\n')].join('\n');
-  return { html, text };
+  const t = bounceTable(rows);
+  return { html: `<div style="font-family:Arial,sans-serif;color:#1b2430"><p>${escHtml(intro)}</p>${t.html}<p style="color:#667085;font-size:12px">Sent by the Trueline Capital portal from the bank's ACH Return Item report of ${usD(reportDate)}.</p></div>`,
+    text: [intro, '', t.text].join('\n') };
 }
 
 // Emails the bounce report. Automatic: once per Return Item report (same date, count and total). Manual: always, with notes.
