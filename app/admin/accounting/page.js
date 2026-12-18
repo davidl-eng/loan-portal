@@ -290,10 +290,14 @@ export async function Settings({ sb, s, role }) {
         <td>{x.closed_through ? fdate(x.closed_through) : 'Nothing (reopened)'}</td><td className="small">{nameOf[x.created_by] || ''}</td><td className="small">{x.note || ''}</td></tr>)}</tbody></table>}
   </div>
   <div className="card" style={{ maxWidth: 820, marginBottom: 16 }}><h2>Bounce report</h2>
-    <p className="sub small">Emailed automatically when the bank's ACH Return Item report is loaded on Morning bank reports, once per report: the full list of returns, like the email to the underwriters. Each portal deal's underwriter (set on the deal under Edit account) also gets the returns on their deals. Leave this blank to send to every Underwriting and Accounting login.</p>
-    <form action={saveBounceSettings} className="row" style={{ gap: 8, alignItems: 'end' }}>
-      <div style={{ flex: 1 }}><label>Send the full bounce report to (comma separated)</label><input name="bounce_emails" defaultValue={s?.bounce_emails || ''} placeholder="underwriting@trueline.capital, jordan@…" /></div>
-      <button className="btn">Save</button></form>
+    <p className="sub small">Load the bank's ACH Return Item report on Morning bank reports, and the bounce emails go out at the time below on business days (straight away if it's later than that), once per report. The full list goes to the addresses below; leave them blank to send to every Underwriting and Accounting login. Each underwriter also gets one email with only their deals: from the deal's underwriter email (Edit account) for portal deals, and from the routes below for the other brands' deals.</p>
+    <form action={saveBounceSettings} className="grid g2" style={{ alignItems: 'end' }}>
+      <div><label>Send bounce emails at</label><input name="bounce_run" type="time" defaultValue={s?.bounce_run || '08:30'} /></div><div />
+      <div style={{ gridColumn: '1 / -1' }}><label>Send the full bounce report to (comma separated)</label><input name="bounce_emails" defaultValue={s?.bounce_emails || ''} placeholder="underwriting@trueline.capital, accounting@…" /></div>
+      <div style={{ gridColumn: '1 / -1' }}><label>Underwriter for each funder or brand (one per line: Funder: email, email)</label>
+        <textarea name="bounce_routes" rows={5} defaultValue={s?.bounce_routes || ''} placeholder={'Epic: jordan@…\nOrange: underwriting@…\nFundova: …'} style={{ width: '100%' }} />
+        <div className="sub small">Matched to the Funder column of the bounce report (Orange, Epic, Fundova, Swift, CapAsst, FantFnd, Mont…) or the company name.</div></div>
+      <div><button className="btn">Save</button></div></form>
     {bounces?.length > 0 && <table className="tight" style={{ marginTop: 10 }}><thead><tr><th>Sent</th><th>Report</th><th className="num">Returns</th><th className="num">Total</th><th>To</th></tr></thead><tbody>
       {bounces.map((b) => <tr key={b.id}><td className="small">{new Date(b.created_at).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' })}{b.manual ? ' (resent)' : ''}</td><td>{b.report_date ? fdate(b.report_date) : ''}</td><td className="num">{b.items}</td><td className="num">{money(Number(b.total))}</td><td className="small">{(b.sent_to || []).join(', ')}</td></tr>)}</tbody></table>}
   </div>
@@ -317,7 +321,7 @@ export async function Settings({ sb, s, role }) {
       <form action={sendJobNow}><input type="hidden" name="job" value="daily" /><button className="btn s">Send the daily cash report now</button></form></div>
     {runs?.length > 0 && <table className="tight" style={{ marginTop: 10 }}><thead><tr><th>Sent</th><th>Email</th><th>Result</th></tr></thead><tbody>
       {runs.map((r) => <tr key={r.job + r.run_date}><td>{new Date(r.ran_at).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
-        <td>{r.job === 'sameday' ? 'Same-day reminder' : 'Daily cash report'}</td><td className="small">{r.result}</td></tr>)}</tbody></table>}
+        <td>{r.job === 'sameday' ? 'Same-day reminder' : r.job === 'bounces' ? 'Bounce emails' : 'Daily cash report'}</td><td className="small">{r.result}</td></tr>)}</tbody></table>}
     </div>
     <div className="card" style={{ maxWidth: 820 }}><h2>ACH settings</h2>
     <p className="sub small">From your bank's ACH (Treasury) agreement. Only Owner and Accounting can see or change these. Every change is in the audit log.</p>

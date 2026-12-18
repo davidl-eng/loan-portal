@@ -106,14 +106,15 @@ export function MorningReports({ portalDeals = [] }) {
         <div className="row"><h3>Bounce email ({email.length})</h3><span className="sp" />
           <button className="btn" onClick={copyEmail} disabled={!email.length}>Copy table for email</button>
           <ExcelButton name={`Bounce email ${importDate}`} sheets={emailSheet} /></div>
-        {mail && <div className={`msg ${mail.busy ? '' : mail.sent || mail.already ? 'ok' : 'err'}`} style={{ marginTop: 6 }}>
-          {mail.busy ? 'Emailing the bounce report…'
+        {mail && <div className={`msg ${mail.busy ? '' : mail.sent || mail.already || mail.queued ? 'ok' : 'err'}`} style={{ marginTop: 6 }}>
+          {mail.busy ? 'Saving the bounce report…'
+            : mail.queued ? <>Bounce report saved. {mail.late ? 'It\'s past ' + mail.at + ', so it goes out within 10 minutes' : 'It goes out at ' + mail.at} to the bounce list, with each underwriter getting only their own deals.</>
             : mail.sent ? <>Bounce report emailed to {mail.to.join(', ')}.{mail.failed?.length > 0 && <> Not sent to {mail.failed.join('; ')}.</>}</>
             : mail.already ? <>This report's bounce email already went out {when(mail.at)} to {(mail.to || []).join(', ')}.</>
             : <>Bounce report not emailed: {mail.why}</>}
-          {!mail.busy && email.length > 0 && <button className="btn s" style={{ marginLeft: 8 }} onClick={() => send(true)}>Send again{Object.values(notes).some(Boolean) ? ' with notes' : ''}</button>}</div>}
+          {!mail.busy && email.length > 0 && <button className="btn s" style={{ marginLeft: 8 }} onClick={() => send(true)}>{mail.queued ? 'Send now' : 'Send again'}{Object.values(notes).some(Boolean) ? ' with notes' : ''}</button>}</div>}
         {copied && <div className="msg ok">{copied}</div>}
-        <p className="small">This report emails itself to the bounce report list (ACH settings) and each deal's underwriter as soon as the Return Item report is loaded, once per report. Type notes in the last column (e.g. "Paused on 12/10"); they're included when you copy, export or click Send again.</p>
+        <p className="small">Loading the Return Item report schedules the bounce email for the bounce time (8:30 by default, ACH settings): the full list to the bounce report list, and each underwriter only their deals, once per report. Type notes in the last column (e.g. "Paused on 12/10"); they're included when you copy, export or click Send again.</p>
         <table className="tight"><thead><tr><th>Return date</th><th>ID number</th><th>Deal name</th><th>Funder</th><th className="num">Amount</th><th>Effective</th><th>Return code</th><th>Account</th><th>Company</th><th>Debit type</th><th>Notes</th></tr></thead><tbody>
           {email.map((r, i) => <tr key={keyOf(r, i)} style={r.flag ? { background: "var(--warnbg)" } : undefined}><td className="nw">{us(r.returnDate)}</td><td className="nw mono">{r.id}</td><td>{r.name}</td><td className="small">{r.funder}</td><td className="num">{money(r.amount)}</td><td className="nw">{us(r.effective)}</td>
             <td className="small" style={{ background: codeColor(r.code) }}>{r.code}</td><td className="mono nw">{r.account}</td><td className="small">{r.company}</td><td className="small">{r.debitType}</td>
