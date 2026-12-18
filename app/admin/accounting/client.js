@@ -50,11 +50,11 @@ export function BatchDownload({ id }) {
   }}>{busy ? '…' : 'Download file'}</button>;
 }
 
-export function RevealNumber({ accountId, last4 }) {
+export function RevealNumber({ accountId, bankId, last4 }) {
   const [v, setV] = useState(null);
   if (!last4) return <span className="sub">—</span>;
   return <span className="row" style={{ gap: 6 }}><span className="mono">{v || '•••• ' + last4}</span>
-    {!v && <button type="button" className="btn s" onClick={async () => { const r = await revealBankNumber(accountId); if (r.error) alert(r.error); else setV(r.number); }}>Show full number</button>}</span>;
+    {!v && <button type="button" className="btn s" onClick={async () => { const r = await revealBankNumber(accountId, bankId); if (r.error) alert(r.error); else setV(r.number); }}>Show full number</button>}</span>;
 }
 
 function parseText(t) { return String(t).split(/\r?\n/).filter((l) => l.trim()).map((l) => (l.includes('\t') ? l.split('\t') : l.split(',')).map((c) => c.replace(/^"|"$/g, '').trim())); }

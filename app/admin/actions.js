@@ -1,4 +1,6 @@
 'use server';
+import { instructionEmail } from '@/lib/instrtext.mjs';
+import { emailInstructionSet } from '@/lib/notify';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { staffOnly } from './guard';
@@ -390,6 +392,50 @@ export async function addInstruction(fd) {
   if (error) to({ err: error.message });
   revalidatePath(`/admin/accounts/${id}`);
   to({ ok: kind === 'skip' ? `Payments skipped ${start}${end !== start ? ` to ${end}` : ''}; the schedule and the debit list are updated` : kind === 'amount' ? 'Payment amount changed; the schedule and the debit list are updated' : `One-time debit added for ${start}` });
+}
+// Several steps entered together (e.g. "$25 tomorrow, then $500 a day for ten days from the other account"): all are
+// checked first, then saved as one set, and accounting and underwriting get one email listing them.
+export async function addInstructionSet(fd) {
+  const { sb, profile } = await staffOnly();
+  const id = fd.get('account_id'), to = (m) => redirect(`/admin/accounts/${id}?${new URLSearchParams(m)}#instructions`);
+  if (!INSTR_ROLES.includes(profile.role)) to({ err: 'Only owner, accounting, underwriting or servicing can give debit instructions' });
+  const note = String(fd.get('note') || '').trim().slice(0, 500); if (!note) to({ err: 'Write the reason or the instruction as it was given' });
+  const N = Math.min(12, Number(fd.get('steps') || 0)); if (!(N > 0)) to({ err: 'Add at least one step' });
+  const { data: banks } = await sb.from('account_bank_display').select('id,bank_name,last4,nickname,is_primary').eq('account_id', id);
+  const bankIds = new Set((banks || []).map((b) => b.id)); let sched = null; const rows = [];
+  for (let i = 0; i < N; i++) {
+    const g = (k) => fd.get(`${k}_${i}`), L = `Step ${i + 1}: `;
+    const kind = g('kind'); if (!kind) continue;
+    if (!['skip', 'amount', 'extra', 'account'].includes(kind)) to({ err: L + 'pick an instruction' });
+    const start = g('start'); let end = g('end') || null; const amount = n(g('amount')), count = Number(g('count') || 0), bank = g('bank') || null;
+    if (!isDate(start)) to({ err: L + 'enter the date it starts (or the debit date)' });
+    if (end && (!isDate(end) || end < start)) to({ err: L + 'the through date is before the start date' });
+    if (bank && !bankIds.has(bank)) to({ err: L + 'that bank account is not on this deal' });
+    if (kind === 'account' && !bank) to({ err: L + 'pick the account to debit from' });
+    if (kind === 'skip' && !end) {
+      if (count > 0) {
+        sched ||= (await loadOne(sb, id)).c; const ds = [...new Set(sched.inst.map((x) => x.date).filter((d) => d >= start))].sort();
+        if (!ds.length) to({ err: L + 'no payments are scheduled from that date' }); end = ds[Math.min(count, ds.length) - 1];
+      } else end = start;
+    }
+    if (['amount', 'extra'].includes(kind) && !(amount > 0)) to({ err: L + 'enter the amount' });
+    if (kind === 'extra') end = null;
+    rows.push({ account_id: id, kind, start_date: start, end_date: end, amount: ['amount', 'extra'].includes(kind) ? Math.round(amount * 100) / 100 : null,
+      bank_account_id: kind === 'skip' ? null : bank, payment_id: fd.get('payment_id') || null, note, requested_by: profile.id });
+  }
+  if (!rows.length) to({ err: 'Add at least one step' });
+  const set_id = crypto.randomUUID();
+  const { error } = await sb.from('debit_instructions').insert(rows.map((r) => ({ ...r, set_id })));
+  if (error) to({ err: error.message });
+  const { data: acc } = await sb.from('accounts').select('deal_id,name,underwriter_email').eq('id', id).single();
+  const label = Object.fromEntries((banks || []).map((b) => [b.id, `${b.nickname ? b.nickname + ' · ' : ''}${b.bank_name || 'Bank'} ••${b.last4 || '??'}${b.is_primary ? ' (primary)' : ''}`]));
+  let bounce = '';
+  if (rows[0].payment_id) { const { data: p } = await sb.from('payments').select('pay_date,amount,ret_code').eq('id', rows[0].payment_id).maybeSingle(); if (p) bounce = `${p.pay_date} $${Number(p.amount).toFixed(2)} ${p.ret_code || 'returned'}`; }
+  const m = instructionEmail({ dealId: acc?.deal_id, name: acc?.name, steps: rows, bank: label, by: profile.email, note, bounce,
+    when: new Date().toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' }), link: `https://portal.trueline.capital/admin/accounts/${id}#instructions` });
+  const r = await emailInstructionSet({ ...m, extra: [acc?.underwriter_email] });
+  revalidatePath(`/admin/accounts/${id}`);
+  to({ ok: `${rows.length} step${rows.length === 1 ? '' : 's'} saved; the schedule and the debit list are updated. ${r.sent ? `Emailed ${r.n} people in accounting and underwriting.` : `Email not sent: ${r.why}.`}` });
 }
 export async function cancelInstruction(fd) {
   const { sb, profile } = await staffOnly();

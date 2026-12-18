@@ -1,3 +1,4 @@
+import PaydownFields from './paydown-fields';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { staffOnly } from '../../guard';
@@ -138,12 +139,9 @@ export default async function Account({ params, searchParams }) {
           <div><label>Date</label><input name="date" type="date" defaultValue={today} required /></div>
           <div><label>Status</label><select name="status"><option value="pending">Pending (sent to bank)</option><option value="cleared">Cleared</option></select></div>
           <div><label>Method</label><select name="method"><option>ACH</option><option>Wire</option><option>Check</option><option>Other</option></select></div>
-          <div><label>Type</label><select name="kind"><option value="regular">Scheduled payment</option><option value="paydown">Paydown (extra)</option></select></div>
+          <div><label>Type</label><select name="kind"><option value="regular">Scheduled {a.product === 'mca' ? 'remittance' : 'payment'}</option><option value="paydown">Paydown (extra)</option></select></div>
           <div><label>Reference</label><input name="ref" placeholder="Check #, trace #" /></div>
-          <div><label>Paydown applies to</label><select name="target" defaultValue={a.pdTarget}>
-            <option value="oldest">Oldest draws first</option><option value="newest">Newest draws first</option><option value="prorata">Pro rata</option>
-            {a.draws.map((d, i) => <option key={d.id} value={d.id}>Draw #{i + 1} only</option>)}</select></div>
-          <div><label>Paydown effect</label><select name="effect" defaultValue={a.pdEffect}><option value="reamortize">Lower the payment</option><option value="shorten">Keep payment, finish sooner</option></select></div>
+          <PaydownFields a={a} target={null} effect={null} />
         </div>
         <button className="btn p" style={{ marginTop: 14 }}>Record payment</button>
       </form></Fold>

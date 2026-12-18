@@ -58,8 +58,10 @@ export async function saveBank(fd) {
   if (routing && !abaOk(routing)) back({ err: 'Routing number fails the check-digit test' });
   if (num && !/^[0-9A-Za-z-]{2,17}$/.test(num)) back({ err: 'Account number must be 2–17 letters or digits' });
   const row = { holder: fd.get('holder') || null, bank_name: fd.get('bank_name') || null, routing: routing || null,
-    acct_type: fd.get('acct_type') === 'savings' ? 'savings' : 'checking', verified: fd.get('verified') || null };
+    acct_type: fd.get('acct_type') === 'savings' ? 'savings' : 'checking', verified: fd.get('verified') || null, nickname: String(fd.get('nickname') || '').trim().slice(0, 40) || null };
   if (num) row.account_number = num;
+  const which = fd.get('bank_id') || '';   // '' = the primary account, 'new' = another account, else that account
+  if (which === 'new' && !num) back({ err: 'Enter the account number for the new account' });
   const file = fd.get('check');
   if (file && typeof file === 'object' && file.size > 0) {
     if (file.size > 4 * 1024 * 1024) back({ err: 'Voided check must be under 4 MB. Upload a screenshot of the photo, or attach it under Business & documents (up to 25 MB).' });
@@ -69,19 +71,52 @@ export async function saveBank(fd) {
     if (up.error) back({ err: 'Upload failed: ' + up.error.message });
     row.voided_check_path = path;
   }
-  const { data: cur } = await sb.from('bank_accounts').select('id').eq('account_id', id).eq('active', true).maybeSingle();
-  const r = cur ? await sb.from('bank_accounts').update(row).eq('id', cur.id) : await sb.from('bank_accounts').insert({ ...row, account_id: id });
+  let r;
+  if (which === 'new') {
+    const { data: any } = await sb.from('bank_accounts').select('id').eq('account_id', id).eq('active', true).eq('is_primary', true).maybeSingle();
+    r = await sb.from('bank_accounts').insert({ ...row, account_id: id, is_primary: !any });
+  } else {
+    const { data: cur } = which ? await sb.from('bank_accounts').select('id').eq('id', which).eq('account_id', id).eq('active', true).maybeSingle()
+      : await sb.from('bank_accounts').select('id').eq('account_id', id).eq('active', true).eq('is_primary', true).maybeSingle();
+    r = cur ? await sb.from('bank_accounts').update(row).eq('id', cur.id) : await sb.from('bank_accounts').insert({ ...row, account_id: id });
+  }
   if (r.error) back({ err: r.error.message });
   revalidatePath(`/admin/accounts/${id}`);
-  back({ ok: 'Bank account saved' });
+  back({ ok: which === 'new' ? 'Another bank account added. Debit instructions can now switch debits to it.' : 'Bank account saved' });
+}
+
+// Make another of the deal's accounts the primary (the one every debit comes from unless an instruction names another).
+export async function setPrimaryBank(fd) {
+  const { sb } = await acctOnly();
+  const id = fd.get('account_id'), bid = fd.get('bank_id'); const back = (m) => redirect(`/admin/accounts/${id}?${new URLSearchParams(m)}#bank`);
+  const { data: b } = await sb.from('bank_accounts').select('id').eq('id', bid).eq('account_id', id).eq('active', true).maybeSingle();
+  if (!b) back({ err: 'That account is not on this deal' });
+  const r1 = await sb.from('bank_accounts').update({ is_primary: false }).eq('account_id', id).eq('active', true).eq('is_primary', true);
+  const r2 = r1.error ? r1 : await sb.from('bank_accounts').update({ is_primary: true }).eq('id', bid);
+  if (r2.error) back({ err: r2.error.message });
+  revalidatePath(`/admin/accounts/${id}`); back({ ok: 'Primary account changed. Debits come from it unless an instruction names another.' });
+}
+
+// Take an account off the deal (kept on record; past debits still show it). The primary can't be removed while others remain.
+export async function retireBank(fd) {
+  const { sb } = await acctOnly();
+  const id = fd.get('account_id'), bid = fd.get('bank_id'); const back = (m) => redirect(`/admin/accounts/${id}?${new URLSearchParams(m)}#bank`);
+  const { data: b } = await sb.from('bank_accounts').select('id,is_primary').eq('id', bid).eq('account_id', id).eq('active', true).maybeSingle();
+  if (!b) back({ err: 'That account is not on this deal' });
+  if (b.is_primary) back({ err: 'Make another account primary first' });
+  const { data: inUse } = await sb.from('debit_instructions').select('id').eq('bank_account_id', bid).limit(1);
+  const r = await sb.from('bank_accounts').update({ active: false }).eq('id', bid);
+  if (r.error) back({ err: r.error.message });
+  revalidatePath(`/admin/accounts/${id}`); back({ ok: `Account removed from the deal.${inUse?.length ? ' Instructions that named it now show "account no longer on file": cancel them or add a new instruction.' : ''}` });
 }
 
 // Shows the full account number once; the database logs who looked.
-export async function revealBankNumber(accountId) {
+export async function revealBankNumber(accountId, bankId) {
   const { sb } = await acctOnly();
   const { data, error } = await sb.rpc('bank_numbers', { ids: [accountId], purpose: 'Viewed on account page' });
   if (error) return { error: error.message };
-  return { number: data?.[0]?.account_number || '' };
+  const b = (data || []).find((x) => (bankId ? x.id === bankId : x.is_primary)) || data?.[0];
+  return { number: b?.account_number || '' };
 }
 
 // From the daily cash report: create pending ACH debits dated the effective date.
@@ -93,7 +128,7 @@ export async function initiateDebits(fd) {
   const { data: existing } = await sb.from('payments').select('account_id').in('account_id', ids).eq('pay_date', eff).eq('status', 'pending').eq('method', 'ACH');
   const skip = new Set((existing || []).map((p) => p.account_id));
   const rows = ids.filter((id) => !skip.has(id) && amounts[id] > 0).map((id) => ({ account_id: id, pay_date: eff, amount: Math.round(amounts[id] * 100) / 100,
-    status: 'pending', method: 'ACH', kind: 'regular', note: 'Initiated from daily cash report' }));
+    status: 'pending', method: 'ACH', kind: 'regular', note: 'Initiated from daily cash report', bank_account_id: fd.get('bank_' + id) || null }));
   if (rows.length) { const { error } = await sb.from('payments').insert(rows); if (error) go('daily', { err: error.message }); }
   go('ach', { ok: `${rows.length} debit${rows.length === 1 ? '' : 's'} created for ${eff}${skip.size ? `; ${skip.size} skipped (already initiated)` : ''}. Now build the ACH file.` });
 }
@@ -102,15 +137,17 @@ async function batchItems(sb, { payIds, drawIds, purpose }) {
   const all = await loadAll(sb);
   const items = [];
   for (const { a, c } of all) {
-    for (const p of a.payments) if (payIds.includes(p.id)) items.push({ credit: false, accountId: a.id, paymentId: p.id, amount: p.amount, name: a.name, indId: a.dealId, trace: p.trace });
+    for (const p of a.payments) if (payIds.includes(p.id)) items.push({ credit: false, accountId: a.id, bankId: p.bankId, paymentId: p.id, amount: p.amount, name: a.name, indId: a.dealId, trace: p.trace });
     for (const d of a.draws) if (drawIds.includes(d.id)) items.push({ credit: true, accountId: a.id, drawId: d.id, amount: c.perDraw[d.id].net, name: a.name, indId: a.dealId });
   }
   const ids = [...new Set(items.map((i) => i.accountId))];
   const { data: nums, error } = ids.length ? await sb.rpc('bank_numbers', { ids, purpose }) : { data: [] };
   if (error) throw new Error(error.message);
-  const by = Object.fromEntries((nums || []).map((b) => [b.account_id, b]));
-  const missing = items.filter((i) => !by[i.accountId] || !abaOk(by[i.accountId].routing) || !by[i.accountId].account_number);
-  items.forEach((i) => { const b = by[i.accountId] || {}; i.routing = b.routing; i.account = b.account_number; i.type = b.acct_type; });
+  // a debit drawn from a named account (by instruction) uses that one; everything else the deal's primary account
+  const prim = Object.fromEntries((nums || []).filter((b) => b.is_primary).map((b) => [b.account_id, b])), byId = Object.fromEntries((nums || []).map((b) => [b.id, b]));
+  const pick = (i) => (i.bankId ? byId[i.bankId] : prim[i.accountId]);
+  const missing = items.filter((i) => { const b = pick(i); return !b || !abaOk(b.routing) || !b.account_number; });
+  items.forEach((i) => { const b = pick(i) || {}; i.routing = b.routing; i.account = b.account_number; i.type = b.acct_type; });
   return { items, missing };
 }
 
@@ -254,7 +291,7 @@ export async function importBankAccounts(rows) {
     const why = !id ? 'unknown Deal ID' : !abaOk(routing) ? 'routing number fails the check-digit test' : !/^[0-9A-Za-z-]{2,17}$/.test(num) ? 'account number must be 2–17 letters or digits' : '';
     if (why) { bad.push(`row ${i + 2}: ${why}`); continue; }
     const row = { holder: r.holder || null, bank_name: r.bank || null, routing, account_number: num, acct_type: /sav/i.test(r.type || '') ? 'savings' : 'checking' };
-    const { data: cur } = await sb.from('bank_accounts').select('id').eq('account_id', id).eq('active', true).maybeSingle();
+    const { data: cur } = await sb.from('bank_accounts').select('id').eq('account_id', id).eq('active', true).eq('is_primary', true).maybeSingle();
     const res = cur ? await sb.from('bank_accounts').update(row).eq('id', cur.id) : await sb.from('bank_accounts').insert({ ...row, account_id: id });
     if (res.error) bad.push(`row ${i + 2}: ${res.error.message}`); else saved++;
   }

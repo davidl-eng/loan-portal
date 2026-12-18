@@ -9,20 +9,21 @@ import { staffOnly } from '../guard';
 import { loadAll } from '@/lib/data';
 import { compute } from '@/lib/engine.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
-import { abaOk, dailyData, journalRows, glLines, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
+import DealChanges from '../deal-changes';
+import { abaOk, bankMap, dailyData, journalRows, glLines, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
 import { syndicationRows, partnerGl } from '@/lib/syndication.mjs';
 import { saveBounceSettings, setBooksClose, saveAchSettings, savePortalSettings, saveJobSettings, sendJobNow, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch, clearNow } from './actions';
 import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch } from './client';
 import { ConfirmButton } from '@/app/inputs';
 
 export const dynamic = 'force-dynamic';
-const TABS = [['sheet', 'Daily ACH file'], ['morning', 'Morning bank reports'], ['banks', 'Bank accounts'], ['daily', 'Daily cash report'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['payouts', 'Syndication payouts'], ['commissions', 'Broker commissions'], ['journal', 'Journal'], ['settings', 'ACH settings']];
+const TABS = [['sheet', 'Daily ACH file'], ['morning', 'Morning bank reports'], ['banks', 'Bank accounts'], ['daily', 'Daily cash report'], ['changes', 'Debit changes'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['payouts', 'Syndication payouts'], ['commissions', 'Broker commissions'], ['journal', 'Journal'], ['settings', 'ACH settings']];
 const Kpi = ({ l, v, s }) => <div className="card kpi"><div className="l">{l}</div><div className="v">{v}</div>{s && <div className="s">{s}</div>}</div>;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 async function banksFor(sb) {
-  const { data } = await sb.from('bank_accounts').select('account_id,bank_name,routing,last4').eq('active', true);
-  return Object.fromEntries((data || []).map((b) => [b.account_id, { ok: abaOk(b.routing) && !!b.last4, label: `${b.bank_name || 'Bank'} ••${b.last4 || '??'}` }]));
+  const { data } = await sb.from('bank_accounts').select('id,account_id,bank_name,routing,last4,is_primary,nickname').eq('active', true);
+  return bankMap(data);
 }
 
 export default async function Accounting({ searchParams }) {
@@ -42,6 +43,7 @@ export default async function Accounting({ searchParams }) {
   if (tab === 'morning') body = <MorningReports portalDeals={all.map(({ a }) => ({ id: a.id, dealId: a.dealId, name: a.name, nsfFee: a.nsfFee, payments: a.payments }))} />;
   if (tab === 'banks') body = await Banks({ sb, list });
   if (tab === 'payouts') body = await WeeklyPayouts({ sb, list: all, q, today: todayNY() });
+  if (tab === 'changes') body = await DealChanges({ sb, list, userId: profile.id, mine: q.who === 'mine', base: `/admin/accounting?tab=changes${P ? `&p=${P}` : ''}` });
   if (tab === 'commissions') body = await Commissions({ sb, list, q, today: todayNY(), canPay: true });
   return (<>
     <h1>Accounting</h1>
@@ -97,7 +99,7 @@ export async function Daily({ sb, q, list, s }) {
       <div className="card"><h3>To initiate at the bank · effective {fdate(R.E)}</h3>
         <form action={initiateDebits}><input type="hidden" name="effective" value={R.E} />
           <table><thead><tr><th /><th>Deal ID</th><th>Deal</th><th>Type</th><th>Bank</th><th className="num">Amount</th></tr></thead><tbody>
-            {debits.map((d) => <tr key={d.id}><td><input type="checkbox" name="ids" value={d.id} defaultChecked={d.okBank} style={{ width: 'auto' }} /><input type="hidden" name={'amt_' + d.id} value={d.debit} /></td>
+            {debits.map((d) => <tr key={d.id}><td><input type="checkbox" name="ids" value={d.id} defaultChecked={d.okBank} style={{ width: 'auto' }} /><input type="hidden" name={'amt_' + d.id} value={d.debit} />{d.bankId && <input type="hidden" name={'bank_' + d.id} value={d.bankId} />}</td>
               <td className="mono">{d.dealId}</td><td>{d.name}</td>
               <td>Debit <span className="small sub">{d.sched > 0.004 ? money(d.sched) + ' scheduled' : ''}{inc && d.past + d.fees > 0.004 ? (d.sched > 0.004 ? ' + ' : '') + money(Math.round((d.past + d.fees) * 100) / 100) + ' past due/fees' : ''}{d.instr ? <div className="small" style={{ color: 'var(--accent, #2457c5)' }}>{d.instr}</div> : null}</span></td>
               <td>{d.okBank ? d.bank : <span className="tag bad">No valid bank account</span>}</td><td className="num">{money(d.debit)}</td></tr>)}
@@ -243,7 +245,7 @@ export async function Sheet({ sb, s }) {
 }
 
 export async function Banks({ sb, list }) {
-  const { data: banks } = await sb.from('bank_accounts').select('account_id, holder, bank_name, routing, last4, acct_type, voided_check_path').eq('active', true);
+  const { data: banks } = await sb.from('bank_accounts').select('account_id, holder, bank_name, routing, last4, acct_type, voided_check_path').eq('active', true).eq('is_primary', true);
   const by = Object.fromEntries((banks || []).map((b) => [b.account_id, b]));
   const missing = list.filter(({ a }) => !by[a.id]?.routing || !by[a.id]?.last4).length;
   return (<div className="grid">

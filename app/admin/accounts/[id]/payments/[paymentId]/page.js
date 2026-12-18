@@ -1,3 +1,4 @@
+import PaydownFields from '../../paydown-fields';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { staffOnly } from '../../../../guard';
@@ -40,11 +41,8 @@ export default async function EditPayment({ params, searchParams }) {
         <div><label>Cleared date</label><input name="clear_date" type="date" defaultValue={p.clearDate || ''} /></div>
         <div><label>Return code (if returned)</label><input name="ret_code" maxLength={3} placeholder="R01" defaultValue={p.retCode || ''} /></div>
         <div><label>Return date</label><input name="ret_date" type="date" defaultValue={p.retDate || ''} /></div>
-        <div><label>Type</label><select name="kind" defaultValue={p.kind}><option value="regular">Scheduled payment</option><option value="paydown">Paydown (extra)</option></select></div>
-        <div><label>Paydown applies to</label><select name="target" defaultValue={p.target || r.a.pdTarget}>
-          <option value="oldest">Oldest draws first</option><option value="newest">Newest draws first</option><option value="prorata">Pro rata</option>
-          {r.a.draws.map((d, i) => <option key={d.id} value={d.id}>Draw #{i + 1} only</option>)}</select></div>
-        <div><label>Paydown effect</label><select name="effect" defaultValue={p.effect || r.a.pdEffect}><option value="reamortize">Lower the payment</option><option value="shorten">Keep payment, finish sooner</option></select></div>
+        <div><label>Type</label><select name="kind" defaultValue={p.kind}><option value="regular">Scheduled {r.a.product === 'mca' ? 'remittance' : 'payment'}</option><option value="paydown">Paydown (extra)</option></select></div>
+        <PaydownFields a={r.a} target={p.target} effect={p.effect} />
         <div><label>Reference</label><input name="ref" defaultValue={p.ref || ''} /></div>
         <div><label>Trace number</label><input name="trace" defaultValue={p.trace || ''} /></div>
       </div>

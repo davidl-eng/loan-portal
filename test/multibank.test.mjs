@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { compute } from '../lib/engine.mjs';
+import { bankMap, bankOn, dailyData } from '../lib/ach.mjs';
+import { stepText, instructionEmail } from '../lib/instrtext.mjs';
+
+const banks = bankMap([
+  { id: 'b1', account_id: 'A', bank_name: 'First Bank', routing: '011000015', last4: '2333', is_primary: true },
+  { id: 'b2', account_id: 'A', bank_name: 'Second Bank', routing: '011000015', last4: '5666', is_primary: false, nickname: 'Payroll' }]);
+const deal = (changes) => ({ id: 'A', dealId: 'MCA-9', name: 'Test', status: 'open', product: 'mca', mode: 'mca', payFreq: 'daily', payDay: 1,
+  draws: [{ id: 'd1', date: '2026-12-01', amount: 10000, factor: 1.4, payAmt: 500, term: 28, rate: 0, fee: 0, orig: 0, disbursed: true }],
+  payments: [], fees: [], changes });
+
+test('primary account unless an instruction names another for that date', () => {
+  assert.equal(banks.A.id, 'b1');
+  const a = deal([{ kind: 'account', start: '2026-12-22', end: '2027-01-06', bankId: 'b2' }]);
+  assert.equal(bankOn(a, '2026-12-21', banks).id, 'b1');
+  assert.equal(bankOn(a, '2026-12-22', banks).id, 'b2');
+  assert.equal(bankOn(a, '2027-01-06', banks).label, 'Payroll · Second Bank ••5666');
+  assert.equal(bankOn(a, '2027-01-07', banks).id, 'b1');
+});
+
+test('daily debit list: $25 Monday from the primary, then $500 from the other account', () => {
+  const a = deal([{ kind: 'amount', start: '2026-12-21', end: '2026-12-21', amount: 25 },
+    { kind: 'account', start: '2026-12-22', end: '2027-01-06', bankId: 'b2' }, { kind: 'amount', start: '2026-12-22', end: '2027-01-06', amount: 500, bankId: 'b2' }]);
+  const run = (D) => dailyData([{ a }], D, false, banks, compute).deals[0];
+  const mon = run('2026-12-18'), tue = run('2026-12-21');
+  assert.equal(mon.debit, 25); assert.equal(mon.bankId, 'b1');
+  assert.equal(tue.debit, 500); assert.equal(tue.bankId, 'b2'); assert.match(tue.instr, /from Payroll · Second Bank ••5666 by instruction/);
+});
+
+test('step wording and the email list every step', () => {
+  const steps = [{ kind: 'amount', start_date: '2026-12-21', end_date: '2026-12-21', amount: 25 }, { kind: 'account', start_date: '2026-12-22', end_date: '2027-01-06', bank_account_id: 'b2' }];
+  const bank = { b2: 'Payroll · Second Bank ••5666' };
+  assert.equal(stepText(steps[1], bank), 'Debit from Payroll · Second Bank ••5666 Dec 22, 2026 to Jan 6, 2027; then back to the primary account');
+  const m = instructionEmail({ dealId: 'MCA-9', name: 'Test', steps, bank, by: 'uw@example.com', when: 'now', note: 'Merchant called' });
+  assert.match(m.subject, /2 steps/); assert.match(m.html, /Switch debit account/); assert.match(m.text, /1\. Change payment amount: Debit \$25\.00/);
+});
