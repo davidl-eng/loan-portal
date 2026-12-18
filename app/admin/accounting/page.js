@@ -1,3 +1,4 @@
+import ProductFilter, { productOf, onlyProduct } from '../product-filter';
 import Link from 'next/link';
 import { MorningReports } from './morning';
 import { WeeklyPayouts } from './payouts';
@@ -30,7 +31,7 @@ export default async function Accounting({ searchParams }) {
   if (!['owner', 'accounting'].includes(profile.role)) redirect('/admin');
   const tab = TABS.some(([k]) => k === q.tab) ? q.tab : 'sheet';
   const { data: s } = await sb.from('ach_settings').select('*').eq('id', 1).single();
-  const list = await loadAll(sb);
+  const P = productOf(q), all = await loadAll(sb), list = onlyProduct(all, P);
   let body;
   if (tab === 'daily') body = await Daily({ sb, q, list, s });
   if (tab === 'bank') body = await Bank({ sb, q, list });
@@ -38,14 +39,16 @@ export default async function Accounting({ searchParams }) {
   if (tab === 'journal') body = await Journal({ q, list, sb });
   if (tab === 'settings') body = await Settings({ sb, s, role: profile.role });
   if (tab === 'sheet') body = await Sheet({ sb, s });
-  if (tab === 'morning') body = <MorningReports portalDeals={list.map(({ a }) => ({ id: a.id, dealId: a.dealId, name: a.name, nsfFee: a.nsfFee, payments: a.payments }))} />;
+  if (tab === 'morning') body = <MorningReports portalDeals={all.map(({ a }) => ({ id: a.id, dealId: a.dealId, name: a.name, nsfFee: a.nsfFee, payments: a.payments }))} />;
   if (tab === 'banks') body = await Banks({ sb, list });
-  if (tab === 'payouts') body = await WeeklyPayouts({ sb, list, q, today: todayNY() });
+  if (tab === 'payouts') body = await WeeklyPayouts({ sb, list: all, q, today: todayNY() });
   if (tab === 'commissions') body = await Commissions({ sb, list, q, today: todayNY(), canPay: true });
   return (<>
     <h1>Accounting</h1>
     <div className="sub">Post actual payments and returns, build ACH files, and export to Excel. Everything here feeds the same balances customers see.</div>
-    <div className="tabs">{TABS.map(([k, l]) => <Link key={k} className={tab === k ? 'on' : ''} href={`/admin/accounting?tab=${k}`}>{l}</Link>)}</div>
+    <div style={{ marginTop: 10 }}><ProductFilter base="/admin/accounting" p={P} keep={{ tab }} /></div>
+    <div className="tabs">{TABS.map(([k, l]) => <Link key={k} className={tab === k ? 'on' : ''} href={`/admin/accounting?${new URLSearchParams({ tab: k, ...(P ? { p: P } : {}) })}`}>{l}</Link>)}</div>
+    {P && ['payouts', 'morning', 'sheet', 'settings'].includes(tab) && <div className="note small" style={{ marginBottom: 10 }}>{tab === 'payouts' ? 'Syndication payouts always cover both Line of credit and MCA: each syndicator gets one payout a week for all their deals.' : 'This tab covers both Line of credit and MCA.'}</div>}
     {q.err && <div className="msg err" style={{ marginBottom: 12 }}>{q.err}</div>}
     {q.ok && <div className="msg ok" style={{ marginBottom: 12 }}>{q.ok}</div>}
     {body}

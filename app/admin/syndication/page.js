@@ -1,3 +1,4 @@
+import ProductFilter, { productOf, onlyProduct } from '../product-filter';
 import Link from 'next/link';
 import { staffOnly } from '../guard';
 import { loadAll } from '@/lib/data';
@@ -23,7 +24,8 @@ export default async function Syndication({ searchParams }) {
   const { sb, profile } = await staffOnly();
   const canEdit = ['owner', 'accounting', 'underwriting'].includes(profile.role), isOwner = profile.role === 'owner';
   const tab = TABS.some(([k]) => k === q.tab) ? q.tab : 'syndicators';
-  const [list, { data: synds }, { data: brokers }, { data: parts }, { data: payouts }, { data: contribs }, { data: floats }, { data: bpays }, { data: settings }, { data: funding }] = await Promise.all([loadAll(sb), sb.from('syndicators').select('*').order('name'), sb.from('brokers').select('*').order('name'), sb.from('participations').select('*'),
+  const P = productOf(q);
+  const [{ all }, { data: synds }, { data: brokers }, { data: parts }, { data: payouts }, { data: contribs }, { data: floats }, { data: bpays }, { data: settings }, { data: funding }] = await Promise.all([loadAll(sb).then((all) => ({ all })), sb.from('syndicators').select('*').order('name'), sb.from('brokers').select('*').order('name'), sb.from('participations').select('*'),
     sb.from('payouts').select('*').order('week_ending', { ascending: false }), sb.from('contribution_payments').select('*').order('pay_date', { ascending: false }), sb.from('float_fees').select('*').order('created_at', { ascending: false }),
     sb.from('broker_payments').select('*').order('created_at', { ascending: false }), sb.from('syndication_settings').select('*').eq('id', 1).maybeSingle(), sb.from('funding_accounts').select('*').order('name')]);
   const { data: logs } = await sb.from('profiles').select('email,role,syndicator_id,broker_id').or('syndicator_id.not.is.null,broker_id.not.is.null');
@@ -31,7 +33,9 @@ export default async function Syndication({ searchParams }) {
   const today = todayNY(); const week = /^\d{4}-\d{2}-\d{2}$/.test(q.week || '') ? q.week : lastFriday(today);
   const sName = Object.fromEntries((synds || []).map((x) => [x.id, x.name])), bName = Object.fromEntries((brokers || []).map((x) => [x.id, x.name]));
   const pendingFloat = (floats || []).filter((f) => f.status === 'pending'), pendingCb = (bpays || []).filter((p) => p.kind === 'chargeback' && p.status === 'pending');
+  const list = onlyProduct(all, P);
   const { rows, draws } = syndicationRows(list, parts || [], synds || [], brokers || []);
+  const full = P ? syndicationRows(all, parts || [], synds || [], brokers || []) : { rows, draws };
   const byS = totalsBy(rows, 'syndicatorId');
   const edit = q.edit;
   const Syn = ({ s = {} }) => <form action={saveSyndicator} className="f2" style={{ marginTop: 10 }}>{s.id && <input type="hidden" name="id" value={s.id} />}
@@ -57,11 +61,13 @@ export default async function Syndication({ searchParams }) {
   return (<>
     <div className="row"><div><h1>Syndication &amp; brokers</h1><div className="sub">Add syndicators and brokers here, then put them on a deal from the deal's page.</div></div><span className="sp" /><ExcelButton name="Syndication" sheets={xl} /></div>
     {q.err && <div className="msg err">{q.err}</div>}{q.ok && <div className="msg ok">{q.ok}</div>}
-    <div className="tabs" style={{ marginTop: 12 }}>{TABS.map(([k, l]) => <Link key={k} className={tab === k ? 'on' : ''} href={`/admin/syndication?tab=${k}`}>{l}{k === 'approvals' && pendingFloat.length + pendingCb.length > 0 ? ` (${pendingFloat.length + pendingCb.length})` : ''}</Link>)}</div>
-    {tab === 'payouts' && await Payouts({ week, list, synds: synds || [], brokers: brokers || [], parts: parts || [], payouts: payouts || [], contribs: contribs || [], floats: floats || [], settings: settings || {}, canEdit, sName })}
-    {tab === 'contributions' && <Contributions {...{ rows, synds: synds || [], payouts: payouts || [], contribs: contribs || [], floats: floats || [], settings: settings || {}, canEdit, sName, funding: funding || [], bankRole: ['owner', 'accounting'].includes(profile.role) }} />}
-    {tab === 'pay' && await PayAch({ sb, profile, payouts: payouts || [], synds: synds || [], brokers: brokers || [], draws, bpays: bpays || [], today })}
-    {tab === 'approvals' && <Approvals {...{ pendingFloat, pendingCb, floats: floats || [], bpays: bpays || [], sName, bName, list, canEdit }} />}
+    <div style={{ marginTop: 12 }}><ProductFilter base="/admin/syndication" p={P} keep={{ tab }} /></div>
+    {P && ['payouts', 'contributions', 'approvals', 'pay'].includes(tab) && <div className="note small" style={{ marginTop: 10 }}>This tab always covers both Line of credit and MCA: payouts, contributions and payments are per syndicator or broker, not per product.</div>}
+    <div className="tabs" style={{ marginTop: 12 }}>{TABS.map(([k, l]) => <Link key={k} className={tab === k ? 'on' : ''} href={`/admin/syndication?${new URLSearchParams({ tab: k, ...(P ? { p: P } : {}) })}`}>{l}{k === 'approvals' && pendingFloat.length + pendingCb.length > 0 ? ` (${pendingFloat.length + pendingCb.length})` : ''}</Link>)}</div>
+    {tab === 'payouts' && await Payouts({ week, list: all, synds: synds || [], brokers: brokers || [], parts: parts || [], payouts: payouts || [], contribs: contribs || [], floats: floats || [], settings: settings || {}, canEdit, sName })}
+    {tab === 'contributions' && <Contributions {...{ rows: full.rows, synds: synds || [], payouts: payouts || [], contribs: contribs || [], floats: floats || [], settings: settings || {}, canEdit, sName, funding: funding || [], bankRole: ['owner', 'accounting'].includes(profile.role) }} />}
+    {tab === 'pay' && await PayAch({ sb, profile, payouts: payouts || [], synds: synds || [], brokers: brokers || [], draws: full.draws, bpays: bpays || [], today })}
+    {tab === 'approvals' && <Approvals {...{ pendingFloat, pendingCb, floats: floats || [], bpays: bpays || [], sName, bName, list: all, canEdit }} />}
     {tab === 'brokers' && q.broker && <BrokerLedger {...{ b: (brokers || []).find((x) => x.id === q.broker), draws, bpays: bpays || [], canEdit, today }} />}
 
     {tab === 'syndicators' && <div className="grid" style={{ marginTop: 14 }}>
