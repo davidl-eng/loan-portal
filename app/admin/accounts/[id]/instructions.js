@@ -1,7 +1,7 @@
 import { money, fdate } from '@/lib/fmt';
 import { addInstructionSet, cancelInstruction } from '@/app/admin/actions';
 import InstrSteps from './instr-steps';
-import { KIND, stepText, byStep } from '@/lib/instrtext.mjs';
+import { KIND, stepText, byStep, regularOf } from '@/lib/instrtext.mjs';
 import { Money, ConfirmButton } from '@/app/inputs';
 
 const when = (iso) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' });
@@ -19,11 +19,12 @@ export default async function Instructions({ sb, a, c, bounce, canAdd, today }) 
   const pay = Object.fromEntries(a.payments.map((p) => [p.id, p]));
   const returned = a.payments.filter((p) => p.status === 'returned').sort((x, y) => (x.date < y.date ? 1 : -1));
   const H = () => <input type="hidden" name="account_id" value={a.id} />;
-  const what = (x) => x.kind === 'cancel' ? `Cancels the instruction of ${when(list.find((y) => y.id === x.cancels)?.created_at || x.created_at)}` : stepText(x, label);
+  const ctx = regularOf(a, today);
+  const what = (x) => x.kind === 'cancel' ? `Cancels the instruction of ${when(list.find((y) => y.id === x.cancels)?.created_at || x.created_at)}` : stepText(x, label, ctx);
   const next = c.nextDate ? `${fdate(c.nextDate)}, ${money(c.nextAmt)}` : 'none scheduled';
   return (<>
     <div className="sub small">Skip a payment, change the amount, add a one-time debit (for example, re-debit a bounce), or switch which bank account is debited. Several steps can be saved together; accounting and underwriting get one email listing them. Each one is stamped with who entered it and when, and can't be edited or deleted: to undo one, cancel it, which is recorded too. The payment schedule, the customer's portal and the daily debit list (and so the ACH file) follow them straight away. Next payment now: <b>{next}</b>.</div>
-    {canAdd && <InstrSteps action={addInstructionSet} accountId={a.id} today={today} bounce={bounce || ''}
+    {canAdd && <InstrSteps action={addInstructionSet} accountId={a.id} today={today} ctx={ctx} bounce={bounce || ''}
       banks={banks.map((b) => ({ id: b.id, label: label[b.id] }))} returned={returned.map((p) => ({ id: p.id, label: `${fdate(p.date)} · ${money(p.amount)} · ${p.retCode || 'returned'}` }))} />}
     <table className="tight" style={{ marginTop: 12 }}><thead><tr><th>Entered</th><th>By</th><th>Instruction</th><th>Bounce</th><th>Reason</th><th>Status</th><th /></tr></thead><tbody>
       {list.map((x) => { const cx = cancelled[x.id]; const b = x.payment_id && pay[x.payment_id];

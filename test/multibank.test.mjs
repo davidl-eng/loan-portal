@@ -32,7 +32,18 @@ test('daily debit list: $25 Monday from the primary, then $500 from the other ac
 test('step wording and the email list every step', () => {
   const steps = [{ kind: 'amount', start_date: '2026-12-21', end_date: '2026-12-21', amount: 25 }, { kind: 'account', start_date: '2026-12-22', end_date: '2027-01-06', bank_account_id: 'b2' }];
   const bank = { b2: 'Payroll · Second Bank ••5666' };
-  assert.equal(stepText(steps[1], bank), 'Debit from Payroll · Second Bank ••5666 Dec 22, 2026 to Jan 6, 2027; then back to the primary account');
+  assert.equal(stepText(steps[1], bank), 'Debit from Payroll · Second Bank ••5666 Dec 22, 2026 to Jan 6, 2027. After Jan 6, 2027 debits go back to the primary account.');
   const m = instructionEmail({ dealId: 'MCA-9', name: 'Test', steps, bank, by: 'uw@example.com', when: 'now', note: 'Merchant called' });
   assert.match(m.subject, /2 steps/); assert.match(m.html, /Switch debit account/); assert.match(m.text, /1\. Change payment amount: Debit \$25\.00/);
+});
+
+import { regularOf } from '../lib/instrtext.mjs';
+test('each step says what happens after it ends', () => {
+  const a = deal([{ kind: 'amount', start: '2026-12-18', end: '2026-12-25', amount: 250 }]);
+  const ctx = regularOf(a, '2026-12-18');
+  assert.deepEqual(ctx, { normal: 500, per: 'a day' });
+  assert.equal(stepText({ kind: 'amount', start_date: '2026-12-18', end_date: '2026-12-25', amount: 250 }, {}, ctx),
+    'Debit $250.00 per payment Dec 18, 2026 to Dec 25, 2026. After Dec 25, 2026 debits go back to the regular $500.00 a day.');
+  assert.match(stepText({ kind: 'skip', start_date: '2026-12-21', end_date: '2026-12-22' }, {}, ctx), /Payments resume after Dec 22, 2026 at the regular \$500\.00 a day; the skipped payments are added to the end/);
+  assert.match(stepText({ kind: 'amount', start_date: '2026-12-21', amount: 300 }, {}, ctx), /Stays at \$300\.00 until the instruction is cancelled/);
 });

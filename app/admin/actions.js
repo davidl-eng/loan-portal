@@ -1,5 +1,5 @@
 'use server';
-import { instructionEmail } from '@/lib/instrtext.mjs';
+import { instructionEmail, regularOf } from '@/lib/instrtext.mjs';
 import { emailInstructionSet } from '@/lib/notify';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -433,7 +433,8 @@ export async function addInstructionSet(fd) {
   const label = Object.fromEntries((banks || []).map((b) => [b.id, `${b.nickname ? b.nickname + ' · ' : ''}${b.bank_name || 'Bank'} ••${b.last4 || '??'}${b.is_primary ? ' (primary)' : ''}`]));
   let bounce = '';
   if (rows[0].payment_id) { const { data: p } = await sb.from('payments').select('pay_date,amount,ret_code').eq('id', rows[0].payment_id).maybeSingle(); if (p) bounce = `${p.pay_date} $${Number(p.amount).toFixed(2)} ${p.ret_code || 'returned'}`; }
-  const m = instructionEmail({ dealId: acc?.deal_id, name: acc?.name, steps: rows, bank: label, by: profile.email, note, bounce,
+  const ctx = regularOf((await loadOne(sb, id)).a, todayNY());
+  const m = instructionEmail({ ctx, dealId: acc?.deal_id, name: acc?.name, steps: rows, bank: label, by: profile.email, note, bounce,
     when: new Date().toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' }), link: `https://portal.trueline.capital/admin/accounts/${id}#instructions` });
   const r = await emailInstructionSet({ ...m, extra: [acc?.underwriter_email] });
   revalidatePath(`/admin/accounts/${id}`);

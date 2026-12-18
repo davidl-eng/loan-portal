@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { compute } from '@/lib/engine.mjs';
 import { bankMap, dailyData, nextBizDay } from '@/lib/ach.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
-import { KIND, stepText, byStep } from '@/lib/instrtext.mjs';
+import { KIND, stepText, byStep, regularOf } from '@/lib/instrtext.mjs';
 import { addInstructionSet } from './actions';
 import InstrSteps from './accounts/[id]/instr-steps';
 
@@ -21,6 +21,7 @@ export default async function DealChanges({ sb, list, userId, mine, base, days =
   const label = Object.fromEntries((bk || []).map((b) => [b.id, `${b.nickname ? b.nickname + ' · ' : ''}${b.bank_name || 'Bank'} ••${b.last4 || '??'}${b.is_primary ? ' (primary)' : ''}`]));
   const banks = bankMap(bk);
   const all = (ins || []).filter((x) => deals[x.account_id]);
+  const ctxM = {}; const ctxOf = (id) => (ctxM[id] ||= deals[id] ? regularOf(deals[id], todayNY()) : {});
   const cancelled = Object.fromEntries(all.filter((x) => x.kind === 'cancel').map((x) => [x.cancels, x]));
   const shown = mine ? all.filter((x) => x.requested_by === userId) : all;
 
@@ -60,7 +61,7 @@ export default async function DealChanges({ sb, list, userId, mine, base, days =
   let form = null;
   if (sel) {
     const banks = (bk || []).filter((b) => b.account_id === sel.id).sort((x, y) => (y.is_primary ? 1 : 0) - (x.is_primary ? 1 : 0));
-    form = <InstrSteps action={addInstructionSet} accountId={sel.id} today={today} bounce={q.bounce || ''} back={base}
+    form = <InstrSteps action={addInstructionSet} accountId={sel.id} today={today} ctx={ctxOf(sel.id)} bounce={q.bounce || ''} back={base}
       banks={banks.map((b) => ({ id: b.id, label: label[b.id] }))}
       returned={sel.payments.filter((p) => p.status === 'returned').sort((x, y) => (x.date < y.date ? 1 : -1)).map((p) => ({ id: p.id, label: `${fdate(p.date)} · ${money(p.amount)} · ${p.retCode || 'returned'}` }))} />;
   }
@@ -92,7 +93,7 @@ export default async function DealChanges({ sb, list, userId, mine, base, days =
           <td className="small nw">{when(g.first.created_at)}</td><td className="small">{g.first.requested_email || 'unknown'}</td>
           <td className="nw"><Link href={`/admin/accounts/${g.first.account_id}#instructions`}>{a?.dealId}</Link><div className="small">{a?.name}</div></td>
           <td><ol style={{ margin: 0, paddingLeft: 18 }}>{g.steps.map((x) => { const cx = cancelled[x.id];
-            const t = x.kind === 'cancel' ? (() => { const o = all.find((y) => y.id === x.cancels); return o ? `${KIND[o.kind]}: ${stepText(o, label)}` : 'an earlier instruction'; })() : stepText(x, label);
+            const t = x.kind === 'cancel' ? (() => { const o = all.find((y) => y.id === x.cancels); return o ? `${KIND[o.kind]}: ${stepText(o, label, ctxOf(o.account_id))}` : 'an earlier instruction'; })() : stepText(x, label, ctxOf(x.account_id));
             return <li key={x.id} className="small" style={cx ? { color: 'var(--sub, #667085)' } : undefined}><b>{x.kind === 'cancel' ? 'Cancelled' : KIND[x.kind]}:</b> {t}
               {cx ? <> <span className="tag">cancelled {fdate(cx.created_at.slice(0, 10))} by {cx.requested_email}</span></> : x.kind !== 'cancel' ? <> <span className="tag ok">active</span></> : null}</li>; })}</ol></td>
           <td className="small">{g.first.note}</td></tr>; })}
