@@ -1,3 +1,4 @@
+import { r2 } from '@/lib/engine.mjs';
 import { T, freqWord } from '@/lib/engine.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import { Kpi, DrawTable, PaymentTable, DrawLedger } from '@/app/components';
@@ -15,8 +16,9 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
     <h1>{a.name}</h1><div className="sub">Account {a.dealId}</div>
     {q.err && <div className="err">{q.err}</div>}{q.ok && <div className="note" style={{ marginTop: 12 }}>{q.ok}</div>}
     <div className="grid g6" style={{ marginTop: 16 }}>
-      <Kpi hero l={T(a, 'available')} v={money(c.available)} s={`of ${money(a.limit)} ${T(a, 'limit').toLowerCase()}`} />
-      <Kpi l={'Total ' + T(a, 'payoff')} v={money(c.payoff)} s={T(a, 'rtr')} />
+      {a.product === 'mca' ? <><Kpi hero l="Outstanding RTR" v={money(c.payoff)} s={`of ${money(r2(a.draws.reduce((t, d) => t + d.amount * (d.factor || 1), 0)))} purchased amount`} /></>
+        : <><Kpi hero l={T(a, 'available')} v={money(c.available)} s={`of ${money(a.limit)} ${T(a, 'limit').toLowerCase()}`} />
+      <Kpi l={'Total ' + T(a, 'payoff')} v={money(c.payoff)} s={T(a, 'rtr')} /></>}
       <Kpi l={T(a, 'next')} v={c.nextDate ? money(c.nextAmt) : '—'} s={c.nextDate ? fdate(c.nextDate) : ''} />
       <Kpi l={T(a, 'paidToDate')} v={money(paid)} />
     </div>
@@ -26,7 +28,7 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
       disabled={!actions || a.status === 'closed'} pending={requests.filter((x) => x.kind === 'payment' && x.status === 'pending')} />}
     <div className="card" style={{ marginTop: 16 }}><h2>My draws</h2><DrawTable a={a} c={c} /></div>
     <div className="card" style={{ marginTop: 16 }}><h2>My {T(a, 'payments').toLowerCase()}</h2><PaymentTable a={a} c={c} /></div>
-    {a.payments.length > 0 && <details className="card fold" style={{ marginTop: 16 }}><summary><b>How each {T(a, 'payment').toLowerCase()} was applied to each draw</b></summary><div style={{ marginTop: 10 }}><DrawLedger a={a} c={c} /></div></details>}
+    {a.payments.length > 0 && a.product !== 'mca' && <details className="card fold" style={{ marginTop: 16 }}><summary><b>How each {T(a, 'payment').toLowerCase()} was applied to each draw</b></summary><div style={{ marginTop: 10 }}><DrawLedger a={a} c={c} /></div></details>}
     {c.payoff > 0.004 && <details className="card fold" style={{ marginTop: 16 }}>
       <summary><h2 style={{ display: 'inline' }}>Paydown calculator</h2> <span className="sub small">See how an extra payment would lower your {freqWord(a)} payment</span></summary>
       <div style={{ marginTop: 12 }}><PaydownCalc a={a} asOf={todayNY()} requestAction={actions && a.status !== 'closed' ? actions.requestPaydown : null} /></div></details>}

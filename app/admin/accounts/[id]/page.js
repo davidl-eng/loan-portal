@@ -69,7 +69,7 @@ export default async function Account({ params, searchParams }) {
         <Kpi l="Purchased amount (RTR)" v={money(r2(a.draws.reduce((t, d) => t + d.amount * (d.factor || 1), 0)))} s={`${money(r2(c.prinPaid + c.intPaid))} collected`} /></>
       : <><Kpi l={T(a, 'limit')} v={money(a.limit)} s={`${pct(c.util, 0)} used`} />
       <Kpi l={T(a, 'available')} v={money(c.available)} /></>}
-      <Kpi l={T(a, 'outstanding')} v={money(c.outstanding)} />
+      {a.product === 'mca' ? <Kpi l="Collected" v={money(r2(c.prinPaid + c.intPaid))} /> : <Kpi l={T(a, 'outstanding')} v={money(c.outstanding)} />}
       <Kpi l={T(a, 'payoff') + ' (RTR)'} v={money(c.payoff)} />
       <Kpi l={T(a, 'next')} v={c.nextDate ? money(c.nextAmt) : '—'} s={c.nextDate ? fdate(c.nextDate) : ''} />
       <Kpi l={T(a, 'pastDue')} v={money(c.pastDue)} s={c.dpd ? `${c.dpd} days` : ''} />
@@ -116,7 +116,7 @@ export default async function Account({ params, searchParams }) {
         <div><label>Note to the client (optional)</label><input name="note" maxLength={500} /></div>
         <div><button className="btn p">Send offer to the client</button></div></form>}
     </Fold>
-    {a.payments.length > 0 && <Fold title={`Ledger by ${T(a, 'draw').toLowerCase()}`} sub={`${T(a, 'principal').toLowerCase()} and ${T(a, 'finance').toLowerCase()} applied from each ${T(a, 'payment').toLowerCase()} to each ${T(a, 'draw').toLowerCase()}`}><DrawLedger a={a} c={c} /></Fold>}
+    {a.payments.length > 0 && <Fold title={`Ledger by ${T(a, 'draw').toLowerCase()}`} sub={a.product === 'mca' ? `what each ${T(a, 'payment').toLowerCase()} collected and the RTR left` : `${T(a, 'principal').toLowerCase()} and ${T(a, 'finance').toLowerCase()} applied from each ${T(a, 'payment').toLowerCase()} to each ${T(a, 'draw').toLowerCase()}`}><DrawLedger a={a} c={c} /></Fold>}
 
     {c.payoff > 0.004 && ['owner', 'accounting', 'underwriting'].includes(profile.role) && <details className="card" style={{ marginTop: 16 }}><summary><b>Discount &amp; return planner</b> <span className="sub small">(lender only: early payoff discounts, bulk paydowns, broker commission and our return)</span></summary>
       <div style={{ marginTop: 10 }}><Returns sb={sb} r={r} today={today} canSave={profile.role === 'owner'} /></div></details>}
