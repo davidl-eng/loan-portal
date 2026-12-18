@@ -5,14 +5,14 @@ import { Money } from '@/app/inputs';
 // The debit instruction form: one or more steps saved together, e.g. "$25 on Monday, then from the other account $500 a day for ten days".
 const HELP = { skip: 'No debit on these dates; later payments move back.', amount: 'Debit this amount on each payment date in the range (blank "through" = until further notice).',
   extra: 'An extra debit on one date (for example, re-debit a bounce).', account: 'Debits in this range come from the account you pick, then go back to the primary.' };
-export default function InstrSteps({ action, accountId, banks, returned, bounce, today }) {
+export default function InstrSteps({ action, accountId, banks, returned, bounce, today, back }) {
   const [steps, setSteps] = useState([{ kind: bounce ? 'extra' : 'skip' }]);
   const set = (i, k, v) => setSteps((s) => s.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const bankSel = (i, required) => (<select name={`bank_${i}`} required={required} defaultValue="">
     <option value="">{required ? 'Pick an account' : 'Primary account'}</option>
     {banks.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</select>);
   return (<form action={action} style={{ marginTop: 10, maxWidth: 900 }}>
-    <input type="hidden" name="account_id" value={accountId} /><input type="hidden" name="steps" value={steps.length} />
+    <input type="hidden" name="account_id" value={accountId} /><input type="hidden" name="steps" value={steps.length} />{back && <input type="hidden" name="back" value={back} />}
     {steps.map((st, i) => (<div key={i} className="card" style={{ padding: 10, marginBottom: 8, background: 'var(--soft, #f8fafc)' }}>
       <div className="row" style={{ justifyContent: 'space-between' }}><b>Step {i + 1}</b>
         {steps.length > 1 && <button type="button" className="btn s" onClick={() => setSteps((s) => s.filter((_, j) => j !== i))}>Remove step</button>}</div>

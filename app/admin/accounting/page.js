@@ -17,7 +17,7 @@ import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch } from '
 import { ConfirmButton } from '@/app/inputs';
 
 export const dynamic = 'force-dynamic';
-const TABS = [['sheet', 'Daily ACH file'], ['morning', 'Morning bank reports'], ['banks', 'Bank accounts'], ['daily', 'Daily cash report'], ['changes', 'Debit changes'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['payouts', 'Syndication payouts'], ['commissions', 'Broker commissions'], ['journal', 'Journal'], ['settings', 'ACH settings']];
+const TABS = [['sheet', 'Daily ACH file'], ['morning', 'Morning bank reports'], ['banks', 'Bank accounts'], ['daily', 'Daily cash report'], ['changes', 'Deal changes'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['payouts', 'Syndication payouts'], ['commissions', 'Broker commissions'], ['journal', 'Journal'], ['settings', 'ACH settings']];
 const Kpi = ({ l, v, s }) => <div className="card kpi"><div className="l">{l}</div><div className="v">{v}</div>{s && <div className="s">{s}</div>}</div>;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -43,7 +43,7 @@ export default async function Accounting({ searchParams }) {
   if (tab === 'morning') body = <MorningReports portalDeals={all.map(({ a }) => ({ id: a.id, dealId: a.dealId, name: a.name, nsfFee: a.nsfFee, payments: a.payments }))} />;
   if (tab === 'banks') body = await Banks({ sb, list });
   if (tab === 'payouts') body = await WeeklyPayouts({ sb, list: all, q, today: todayNY() });
-  if (tab === 'changes') body = await DealChanges({ sb, list, userId: profile.id, mine: q.who === 'mine', base: `/admin/accounting?tab=changes${P ? `&p=${P}` : ''}` });
+  if (tab === 'changes') body = await DealChanges({ sb, list, userId: profile.id, mine: q.who === 'mine', base: `/admin/accounting?tab=changes${P ? `&p=${P}` : ''}`, q, canAdd: true });
   if (tab === 'commissions') body = await Commissions({ sb, list, q, today: todayNY(), canPay: true });
   return (<>
     <h1>Accounting</h1>

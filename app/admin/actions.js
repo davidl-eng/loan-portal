@@ -397,7 +397,9 @@ export async function addInstruction(fd) {
 // checked first, then saved as one set, and accounting and underwriting get one email listing them.
 export async function addInstructionSet(fd) {
   const { sb, profile } = await staffOnly();
-  const id = fd.get('account_id'), to = (m) => redirect(`/admin/accounts/${id}?${new URLSearchParams(m)}#instructions`);
+  const id = fd.get('account_id'), bk = String(fd.get('back') || ''), board = /^\/admin\/(instructions|accounting)(\?[\w=&-]*)?$/.test(bk) ? bk : '';
+  const to = (m) => redirect(board ? `${board}${board.includes('?') ? '&' : '?'}${new URLSearchParams({ ...(m.err ? { deal: id } : {}), ...m })}#changes`
+    : `/admin/accounts/${id}?${new URLSearchParams(m)}#instructions`);
   if (!INSTR_ROLES.includes(profile.role)) to({ err: 'Only owner, accounting, underwriting or servicing can give debit instructions' });
   const note = String(fd.get('note') || '').trim().slice(0, 500); if (!note) to({ err: 'Write the reason or the instruction as it was given' });
   const N = Math.min(12, Number(fd.get('steps') || 0)); if (!(N > 0)) to({ err: 'Add at least one step' });

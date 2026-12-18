@@ -13,8 +13,8 @@ export default async function DealChangesPage({ searchParams }) {
   const base = `/admin/instructions${P ? `?p=${P}` : ''}`;
   return (<>
     <h1>Deal changes</h1>
-    <p className="sub">Skips, amount changes, one-time debits and account switches on every deal. Open a deal to add or cancel an instruction.</p>
+    <p className="sub">Skips, amount changes, one-time debits and account switches on every deal. Enter a change below; to cancel one, use Cancel on the deal's page.</p>
     <ProductFilter base="/admin/instructions" p={P} keep={q.who ? { who: q.who } : {}} />
-    <DealChanges sb={sb} list={list} userId={profile.id} mine={q.who === 'mine'} base={base} days={10} />
+    <DealChanges sb={sb} list={list} userId={profile.id} mine={q.who === 'mine'} base={base} days={10} q={q} canAdd={['owner', 'accounting', 'underwriting', 'servicing'].includes(profile.role)} />
   </>);
 }
