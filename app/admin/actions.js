@@ -90,6 +90,7 @@ export async function addDraw(fd) {
   const id = fd.get('account_id');
   const cur = await loadOne(sb, id);
   if (!cur) back(id, { err: 'Account not found' });
+  if (cur.a.product === 'mca') back(id, { err: 'An MCA is a single purchase and cannot be redrawn. Fund a new MCA (renewal) instead.' });
   const amount = n(fd.get('amount')), date = fd.get('date');
   if (!(amount > 0) || !isDate(date)) back(id, { err: 'Enter a draw amount and date' });
   if (cur.a.status !== 'active') back(id, { err: 'This account is ' + cur.a.status + '; draws are blocked' });
@@ -398,4 +399,29 @@ export async function cancelInstruction(fd) {
   const { error } = await sb.from('debit_instructions').insert({ account_id: id, kind: 'cancel', cancels: fd.get('id'), note, requested_by: profile.id });
   if (error) to({ err: error.message });
   revalidatePath(`/admin/accounts/${id}`); to({ ok: 'Instruction cancelled; the schedule is back as if it had not been given' });
+}
+
+// New MCA: one purchase with a factor and a fixed daily or weekly remittance. Stored as an account (product 'mca')
+// with a single draw; the line equals the purchase price, so it can never be redrawn.
+export async function createMca(fd) {
+  const { sb } = await staffOnly();
+  const bad = (m) => redirect('/admin/accounts/new?product=mca&err=' + encodeURIComponent(m));
+  const amount = n(fd.get('amount')), factor = n(fd.get('factor')), pay = n(fd.get('pay_amount')), date = String(fd.get('funded') || '');
+  const name = String(fd.get('name') || '').trim();
+  if (!name) bad('Enter the business name.');
+  if (!(amount > 0) || !(factor >= 1 && factor <= 3) || !(pay > 0) || !isDate(date)) bad('Check the purchase price, factor (1.00 to 3.00), remittance and funded date.');
+  const rtr = Math.round(amount * factor * 100) / 100, count = Math.ceil(rtr / pay - 1e-9);
+  if (count > 2000) bad('The remittance is too small for that purchased amount.');
+  const fee = pctIn(fd.get('fee') || 0);
+  if (!(fee >= 0 && fee < 0.5)) bad('Check the fee %.');
+  const row = { ...businessRow(fd), name, contact: fd.get('contact') || null, email: fd.get('email') || null, phone: fd.get('phone') || null, cell: fd.get('cell') || null,
+    underwriter_email: String(fd.get('underwriter_email') || '').trim().toLowerCase() || null, product: 'mca', mode: 'mca', credit_limit: amount,
+    pay_day: Number(fd.get('pay_day') ?? 1), pay_freq: fd.get('pay_freq') === 'weekly' ? 'weekly' : 'daily', def_rate: 0, def_term: count, draw_fee_pct: fee,
+    orig_pct: 0, nsf_fee: n(fd.get('nsf') || 35), early_payoff_disc: 0, evergreen: false, expires: null,
+    brand: String(fd.get('brand') || 'trueline'), funder: String(fd.get('funder') || '').trim() || null };
+  const { data, error } = await sb.from('accounts').insert(row).select('id').single();
+  if (error) bad(error.message);
+  const r = await sb.from('draws').insert({ account_id: data.id, draw_date: date, amount, rate: 0, term: count, fee_pct: fee, factor, pay_amount: pay, note: 'MCA purchase' });
+  if (r.error) back(data.id, { err: 'Deal created but the purchase was not recorded: ' + r.error.message });
+  redirect(`/admin/accounts/${data.id}`);
 }

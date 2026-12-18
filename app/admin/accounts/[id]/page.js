@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { staffOnly } from '../../guard';
 import { loadOne } from '@/lib/data';
-import { T, DAYS, PER, freqOf } from '@/lib/engine.mjs';
+import { T, DAYS, PER, freqOf, r2 } from '@/lib/engine.mjs';
 import { money, fdate, pct, todayNY } from '@/lib/fmt';
 import { factorFromRate } from '@/lib/rates';
 import PaydownCalc from '@/app/paydown-calc';
@@ -45,7 +45,7 @@ export default async function Account({ params, searchParams }) {
   const handled = requests.filter((x) => x.status !== 'pending' && x.decided_at && Date.now() - new Date(x.decided_at).getTime() < 30 * 86400000).slice(0, 10);
 
   return (<>
-    <Link className="back" href="/admin">← Portfolio</Link>
+    <Link className="back" href={a.product === 'mca' ? '/admin?p=mca' : '/admin'}>{a.product === 'mca' ? '← MCA portfolio' : '← Portfolio'}</Link>
     <div className="row"><div>
       <h1>{a.name} <span className="mono sub small">{a.dealId}</span></h1>
       <div className="sub">{a.mode === 'mca' ? 'MCA documents' : 'Loan documents'} · {[a.contact, a.email, a.phone && 'Business ' + a.phone, a.cell && 'Cell ' + a.cell].filter(Boolean).join(' · ') || 'No contact details'}</div>
@@ -64,8 +64,10 @@ export default async function Account({ params, searchParams }) {
     {q.ok && <div className="note" style={{ marginTop: 12 }}>{q.ok}</div>}
 
     <div className="grid g6" style={{ marginTop: 16 }}>
-      <Kpi l={T(a, 'limit')} v={money(a.limit)} s={`${pct(c.util, 0)} used`} />
-      <Kpi l={T(a, 'available')} v={money(c.available)} />
+      {a.product === 'mca' ? <><Kpi l="Purchase price" v={money(c.drawn)} s={a.draws[0]?.factor ? `factor ${a.draws[0].factor.toFixed(3)}` : ''} />
+        <Kpi l="Purchased amount (RTR)" v={money(r2(a.draws.reduce((t, d) => t + d.amount * (d.factor || 1), 0)))} s={`${money(r2(c.prinPaid + c.intPaid))} collected`} /></>
+      : <><Kpi l={T(a, 'limit')} v={money(a.limit)} s={`${pct(c.util, 0)} used`} />
+      <Kpi l={T(a, 'available')} v={money(c.available)} /></>}
       <Kpi l={T(a, 'outstanding')} v={money(c.outstanding)} />
       <Kpi l={T(a, 'payoff') + ' (RTR)'} v={money(c.payoff)} />
       <Kpi l={T(a, 'next')} v={c.nextDate ? money(c.nextAmt) : '—'} s={c.nextDate ? fdate(c.nextDate) : ''} />
@@ -118,7 +120,7 @@ export default async function Account({ params, searchParams }) {
     {c.payoff > 0.004 && ['owner', 'accounting', 'underwriting'].includes(profile.role) && <details className="card" style={{ marginTop: 16 }}><summary><b>Discount &amp; return planner</b> <span className="sub small">(lender only: early payoff discounts, bulk paydowns, broker commission and our return)</span></summary>
       <div style={{ marginTop: 10 }}><Returns sb={sb} r={r} today={today} canSave={profile.role === 'owner'} /></div></details>}
     <div>
-      <Fold title={'New ' + T(a, 'draw').toLowerCase()} sub={`${money(c.available)} available`}><form action={addDraw} className="card"><Hidden /><h2>New draw</h2>
+      {a.product !== 'mca' && <Fold title={'New ' + T(a, 'draw').toLowerCase()} sub={`${money(c.available)} available`}><form action={addDraw} className="card"><Hidden /><h2>New draw</h2>
         <div className="sub small">Available now: {money(c.available)}. Rate, term and fee start at the account's terms; change them for this draw if needed.</div>
         <div className="f2">
           <div><label>Amount</label><Money name="amount" required /></div>
@@ -128,7 +130,7 @@ export default async function Account({ params, searchParams }) {
           <div><label>Note</label><input name="note" /></div>
         </div>
         <button className="btn p" style={{ marginTop: 14 }} disabled={a.status !== 'active'}>Add draw</button>
-      </form></Fold>
+      </form></Fold>}
 
       <Fold title="Record payment"><form action={addPayment} className="card"><Hidden /><h2>Record payment</h2>
         <div className="f2">

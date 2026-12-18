@@ -49,3 +49,4 @@ details.fold>summary::before{content:'▸';display:inline-block;width:16px;color
 
 .unbox .card{border:0;padding:0;background:none;margin-top:0!important}.unbox>.card>h2:first-child,.unbox>form.card>h2:first-child{display:none}
 .unbox>#bank>h2:first-child{display:block}
+.tabs.big a{font-size:16px;padding:10px 18px}
