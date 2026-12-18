@@ -6,6 +6,7 @@ import { KIND, stepText, byStep, regularOf } from '@/lib/instrtext.mjs';
 import { addInstructionSet } from './actions';
 import InstrSteps from './accounts/[id]/instr-steps';
 import DebitCalendar from './debit-calendar';
+import ChangesCalendar from './changes-calendar';
 
 const when = (iso) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' });
 const day = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -78,6 +79,8 @@ export default async function DealChanges({ sb, list, userId, mine, base, days =
         {sel && <Link className="small" href={`/admin/accounts/${sel.id}#instructions`}>Open {sel.dealId}'s page</Link>}</form>
       {sel ? <>{form}<div style={{ marginTop: 14 }}><b>{sel.dealId} payment calendar</b> <span className="sub small">· with every active instruction applied</span><DebitCalendar a={sel} banks={banks} today={today} /></div></> : <div className="sub small" style={{ marginTop: 6 }}>Pick the deal, then enter one or more steps: skip payments, change the amount, a one-time debit, or switch the account debited. Saving updates the schedule and the debit list and emails accounting and underwriting.</div>}
     </div>}
+    <details className="card" open><summary><h3 style={{ display: 'inline' }}>Calendar of all deal changes</h3> <span className="sub small">· every deal with an active instruction</span></summary>
+      <ChangesCalendar list={list} banks={banks} today={today} /></details>
     <div className="card" style={{ overflowX: 'auto' }}><h3>Debits changed by instructions · last week and next {days} business days</h3>
       <p className="sub small">What each deal will actually be debited, and from which account, against its normal payment. These are the amounts and accounts the daily cash report and the ACH file use. Status shows whether each one has been created, put in an ACH file, sent to the bank, and how it came back.</p>
       <table className="tight"><thead><tr><th>Debit date</th><th>Deal</th><th className="num">Normal payment</th><th className="num">Will debit</th><th>From account</th><th>Why</th><th>Status</th></tr></thead><tbody>
