@@ -89,7 +89,9 @@ export default async function Account({ params, searchParams }) {
           <td><form action={undoRequest}><Hidden /><input type="hidden" name="request_id" value={x.id} /><ConfirmButton className="btn s" message={'Undo this? The request goes back to waiting' + (x.payment_id ? ' and the queued debit is removed.' : '.')}>Undo</ConfirmButton></form></td></tr>)}</tbody></table></details>}</div>}
 
     <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'draw')}s</h2><DrawTable a={a} c={c} staff actions={drawActions} /></div>
-    <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'payments')}</h2><PaymentTable a={a} c={c} staff actions={payActions} /></div>
+    <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'payments')}</h2><PaymentTable a={a} c={c} staff actions={payActions} />
+      {c.payoff > 0.004 && <details className="fold" style={{ marginTop: 10 }}><summary className="small"><b>Paydown calculator</b> <span className="sub">· what an extra {T(a, 'payment').toLowerCase()} would do (what the customer sees)</span></summary>
+        <div style={{ marginTop: 10 }}><PaydownCalc a={a} asOf={today} /></div></details>}</div>
     <details className="card fold" id="instructions" open={!!q.bounce || (a.changes || []).length > 0} style={{ marginTop: 12 }}><summary><b>Debit instructions</b><span className="sub small"> · {(a.changes || []).length ? `${a.changes.length} active` : 'skip, change or add a debit'}</span></summary>
       <div className="unbox" style={{ marginTop: 10 }}><Instructions sb={sb} a={a} c={c} bounce={q.bounce} today={today} canAdd={['owner', 'accounting', 'underwriting', 'servicing'].includes(profile.role)} /></div></details>
     <Fold title="Paydown offers" id="offers" sub={(() => { const o = offers.filter((x) => ['offered', 'accepted'].includes(x.status)); return o.length ? `${o.filter((x) => x.status === 'offered').length} waiting on the client, ${o.filter((x) => x.status === 'accepted').length} confirmed` : 'write up a discount agreed with the client'; })()}>
@@ -115,8 +117,6 @@ export default async function Account({ params, searchParams }) {
     </Fold>
     {a.payments.length > 0 && <Fold title={`Ledger by ${T(a, 'draw').toLowerCase()}`} sub={`${T(a, 'principal').toLowerCase()} and ${T(a, 'finance').toLowerCase()} applied from each ${T(a, 'payment').toLowerCase()} to each ${T(a, 'draw').toLowerCase()}`}><DrawLedger a={a} c={c} /></Fold>}
 
-    {c.payoff > 0.004 && <details className="card" style={{ marginTop: 16 }}><summary><b>Paydown calculator</b> <span className="sub small">(what the customer sees)</span></summary>
-      <div style={{ marginTop: 10 }}><PaydownCalc a={a} asOf={today} /></div></details>}
     {c.payoff > 0.004 && ['owner', 'accounting', 'underwriting'].includes(profile.role) && <details className="card" style={{ marginTop: 16 }}><summary><b>Discount &amp; return planner</b> <span className="sub small">(lender only: early payoff discounts, bulk paydowns, broker commission and our return)</span></summary>
       <div style={{ marginTop: 10 }}><Returns sb={sb} r={r} today={today} canSave={profile.role === 'owner'} /></div></details>}
     <div>
