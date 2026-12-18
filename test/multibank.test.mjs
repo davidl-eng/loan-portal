@@ -34,7 +34,7 @@ test('step wording and the email list every step', () => {
   const bank = { b2: 'Payroll · Second Bank ••5666' };
   assert.equal(stepText(steps[1], bank), 'Debit from Payroll · Second Bank ••5666 Dec 22, 2026 to Jan 6, 2027. After Jan 6, 2027 debits go back to the primary account.');
   const m = instructionEmail({ dealId: 'MCA-9', name: 'Test', steps, bank, by: 'uw@example.com', when: 'now', note: 'Merchant called' });
-  assert.match(m.subject, /2 steps/); assert.match(m.html, /Switch debit account/); assert.match(m.text, /1\. Change payment amount: Debit \$25\.00/);
+  assert.match(m.subject, /2 steps/); assert.match(m.html, /Debit another account/); assert.match(m.text, /1\. Change the payment: Debit \$25\.00/);
 });
 
 import { regularOf } from '../lib/instrtext.mjs';
@@ -46,4 +46,24 @@ test('each step says what happens after it ends', () => {
     'Debit $250.00 per payment Dec 18, 2026 to Dec 25, 2026. After Dec 25, 2026 debits go back to the regular $500.00 a day.');
   assert.match(stepText({ kind: 'skip', start_date: '2026-12-21', end_date: '2026-12-22' }, {}, ctx), /Payments resume after Dec 22, 2026 at the regular \$500\.00 a day; the skipped payments are added to the end/);
   assert.match(stepText({ kind: 'amount', start_date: '2026-12-21', amount: 300 }, {}, ctx), /Stays at \$300\.00 until the instruction is cancelled/);
+});
+
+import { effectiveChanges } from '../lib/changes.mjs';
+test('resume ends what is still running; an open stop runs until resumed; cancelled ones drop out', () => {
+  const ch = effectiveChanges([
+    { id: '1', kind: 'skip', start: '2026-12-21', end: null },
+    { id: '2', kind: 'amount', start: '2026-12-21', end: null, amount: 300 },
+    { id: '3', kind: 'account', start: '2026-12-21', end: '2027-02-01', bankId: 'b2' },
+    { id: '4', kind: 'extra', start: '2026-12-23', amount: 50 },
+    { id: '5', kind: 'resume', start: '2027-01-04' },
+    { id: '6', kind: 'amount', start: '2027-01-11', end: '2027-01-11', amount: 100 },
+    { id: '7', kind: 'cancel', cancels: '6' }]);
+  const g = (id) => ch.find((x) => x.id === id);
+  assert.equal(g('1').end, '2027-01-03'); assert.equal(g('2').end, '2027-01-03'); assert.equal(g('3').end, '2027-01-03');
+  assert.equal(g('4').start, '2026-12-23'); assert.equal(g('6'), undefined);
+  assert.equal(effectiveChanges([{ id: 'a', kind: 'skip', start: '2026-12-21', end: null }])[0].end, '2028-12-20');
+  // daily deal: a stop until further notice, then resume Jan 4 -> no debits Dec 21 - Jan 1, $500 again Jan 4
+  const a = deal(effectiveChanges([{ id: '1', kind: 'skip', start: '2026-12-21', end: null }, { id: '5', kind: 'resume', start: '2027-01-04' }]));
+  const run = (D) => dailyData([{ a }], D, false, banks, compute).deals[0];
+  assert.equal(run('2026-12-18').debit, 0); assert.equal(run('2027-01-01').debit, 500);
 });

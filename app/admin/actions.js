@@ -1,5 +1,5 @@
 'use server';
-import { instructionEmail, regularOf } from '@/lib/instrtext.mjs';
+import { instructionEmail, regularOf, REASONS } from '@/lib/instrtext.mjs';
 import { emailInstructionSet } from '@/lib/notify';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -401,29 +401,36 @@ export async function addInstructionSet(fd) {
   const to = (m) => redirect(board ? `${board}${board.includes('?') ? '&' : '?'}${new URLSearchParams({ ...(m.err ? { deal: id } : {}), ...m })}#changes`
     : `/admin/accounts/${id}?${new URLSearchParams(m)}#instructions`);
   if (!INSTR_ROLES.includes(profile.role)) to({ err: 'Only owner, accounting, underwriting or servicing can give debit instructions' });
-  const note = String(fd.get('note') || '').trim().slice(0, 500); if (!note) to({ err: 'Write the reason or the instruction as it was given' });
+  const reason = String(fd.get('reason') || ''), details = String(fd.get('details') || '').trim().slice(0, 120);
+  if (!REASONS.includes(reason)) to({ err: 'Pick a reason from the list' });
+  const note = details ? `${reason} – ${details}` : reason;
   const N = Math.min(12, Number(fd.get('steps') || 0)); if (!(N > 0)) to({ err: 'Add at least one step' });
   const { data: banks } = await sb.from('account_bank_display').select('id,bank_name,last4,nickname,is_primary').eq('account_id', id);
   const bankIds = new Set((banks || []).map((b) => b.id)); let sched = null; const rows = [];
   for (let i = 0; i < N; i++) {
     const g = (k) => fd.get(`${k}_${i}`), L = `Step ${i + 1}: `;
     const kind = g('kind'); if (!kind) continue;
-    if (!['skip', 'amount', 'extra', 'account'].includes(kind)) to({ err: L + 'pick an instruction' });
-    const start = g('start'); let end = g('end') || null; const amount = n(g('amount')), count = Number(g('count') || 0), bank = g('bank') || null;
+    if (!['skip', 'amount', 'extra', 'account', 'resume'].includes(kind)) to({ err: L + 'pick what to do' });
+    let start = g('start'); let end = g('end') || null; const amount = n(g('amount')), how = g('how') || 'one', bank = g('bank') || null;
+    const count = how === 'count' ? Number(g('count') || 0) : how === 'one' ? 1 : 0;
     if (!isDate(start)) to({ err: L + 'enter the date it starts (or the debit date)' });
     if (end && (!isDate(end) || end < start)) to({ err: L + 'the through date is before the start date' });
     if (bank && !bankIds.has(bank)) to({ err: L + 'that bank account is not on this deal' });
     if (kind === 'account' && !bank) to({ err: L + 'pick the account to debit from' });
-    if (kind === 'skip' && !end) {
-      if (count > 0) {
+    if (['skip', 'amount', 'account'].includes(kind)) {
+      if (!['one', 'count', 'date', 'open'].includes(how)) to({ err: L + 'pick for how long' });
+      if (how === 'date' && !end) to({ err: L + 'pick the through date' });
+      if (how === 'open') end = null;
+      if (count > 0) {   // the next N payment dates on the schedule as it stands
+        if (!(count <= 60)) to({ err: L + 'pick the number of payments' });
         sched ||= (await loadOne(sb, id)).c; const ds = [...new Set(sched.inst.map((x) => x.date).filter((d) => d >= start))].sort();
-        if (!ds.length) to({ err: L + 'no payments are scheduled from that date' }); end = ds[Math.min(count, ds.length) - 1];
-      } else end = start;
-    }
+        if (!ds.length) to({ err: L + 'no payments are scheduled from that date' });
+        start = ds[0]; end = ds[Math.min(count, ds.length) - 1];
+      }
+    } else end = null;
     if (['amount', 'extra'].includes(kind) && !(amount > 0)) to({ err: L + 'enter the amount' });
-    if (kind === 'extra') end = null;
     rows.push({ account_id: id, kind, start_date: start, end_date: end, amount: ['amount', 'extra'].includes(kind) ? Math.round(amount * 100) / 100 : null,
-      bank_account_id: kind === 'skip' ? null : bank, payment_id: fd.get('payment_id') || null, note, requested_by: profile.id });
+      bank_account_id: ['skip', 'resume'].includes(kind) ? null : bank, payment_id: fd.get('payment_id') || null, note, requested_by: profile.id });
   }
   if (!rows.length) to({ err: 'Add at least one step' });
   const set_id = crypto.randomUUID();
