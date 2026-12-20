@@ -332,7 +332,7 @@ export async function Settings({ sb, s, role }) {
     <form action={saveAchSettings} className="grid g2">
       <F n="odfi_name" l="Bank name (ODFI)" required maxLength={23} />
       <F n="odfi_routing" l="Bank routing number" required inputMode="numeric" maxLength={9} hint="9 digits; checked automatically" />
-      <F n="origin_name" l="Company name (as the bank has it)" required maxLength={16} hint="16 characters max" />
+      <F n="origin_name" l="Company name (as the bank has it)" required maxLength={16} hint="16 characters max. Goes in the file header; each deal's debits and draws go in its brand's batch (Funder batches below)" />
       <F n="company_id" l="Company ID" required maxLength={10} hint="Usually 10 characters, often 1 + your EIN" />
       <F n="imm_origin" l="Immediate origin" maxLength={10} hint="Only if the bank gave one; otherwise the Company ID is used" />
       <div><label>Entry class (SEC code)</label><select name="sec" defaultValue={s?.sec || 'CCD'}><option value="CCD">CCD (business accounts)</option><option value="PPD">PPD (consumer accounts)</option><option value="WEB">WEB</option></select></div>

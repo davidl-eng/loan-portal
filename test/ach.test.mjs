@@ -100,3 +100,21 @@ test('a reversed payment and its correction post on the correction date', () => 
   assert.ok(rows.find((r) => r.type === 'Payment' && r.date === '2026-12-10' && r.memo.includes('correction')));
   assert.ok(bal(glLines(rows)));
 });
+
+import { buildNacha as bn2 } from '../lib/ach.mjs';
+test('each deal goes out under its brand batch: one batch header per company', () => {
+  const s = { odfi_routing: '067090590', odfi_name: 'Bank United', company_id: '9821423939', origin_name: 'Orange Advance', imm_origin: '9821423939', debit_desc: 'LOC PMT', credit_desc: 'LOC FUND', sec: 'CCD', next_trace: 1 };
+  const T = { code: 'TrlnPmt', company_name: 'Trueline Capital', company_id: '1111111111', sec: 'CCD' }, O = { code: 'ORNGPMT', company_name: 'Orange Advance', company_id: '9821423939', sec: 'CCD' };
+  const items = [
+    { credit: false, routing: '011000015', account: '1234', type: 'checking', amount: 100, name: 'A', indId: 'LOC-1', orig: T },
+    { credit: false, routing: '011000015', account: '5678', type: 'checking', amount: 50, name: 'B', indId: 'MCA-2', orig: O },
+    { credit: true, routing: '011000015', account: '9999', type: 'checking', amount: 900, name: 'A', indId: 'LOC-1', orig: T }];
+  const f = bn2(items, '2026-12-22', s, '2026-12-21', '1430');
+  assert.equal(f.bad, false);
+  const heads = f.text.split('\r\n').filter((l) => l.startsWith('5'));
+  assert.equal(heads.length, 3); // Orange debits, Trueline debits, Trueline credits
+  assert.ok(heads.some((l) => l.startsWith('5225Trueline Capital') && l.includes('1111111111')));
+  assert.ok(heads.some((l) => l.startsWith('5220Trueline Capital')));
+  assert.ok(heads.some((l) => l.startsWith('5225Orange Advance') && l.includes('9821423939')));
+  assert.equal(f.totD, 150); assert.equal(f.totC, 900);
+});

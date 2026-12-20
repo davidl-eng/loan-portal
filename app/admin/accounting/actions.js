@@ -147,6 +147,13 @@ async function batchItems(sb, { payIds, drawIds, purpose }) {
   // a debit drawn from a named account (by instruction) uses that one; everything else the deal's primary account
   const prim = Object.fromEntries((nums || []).filter((b) => b.is_primary).map((b) => [b.account_id, b])), byId = Object.fromEntries((nums || []).map((b) => [b.id, b]));
   const pick = (i) => (i.bankId ? byId[i.bankId] : prim[i.accountId]);
+  // each deal goes out under its brand's ACH batch (Accounting -> ACH settings -> Brands)
+  const [{ data: brands }, { data: origs }] = await Promise.all([sb.from('brands').select('code,originator'), sb.from('ach_originators').select('*')]);
+  const brandOf = Object.fromEntries(all.map(({ a }) => [a.id, a.brand || 'trueline']));
+  const origFor = (accountId) => { const code = (brands || []).find((b) => b.code === brandOf[accountId])?.originator; return (origs || []).find((o) => o.code === code && o.active !== false && o.company_id) || null; };
+  items.forEach((i) => { i.orig = origFor(i.accountId); });
+  const noBatch = [...new Set(items.filter((i) => !i.orig).map((i) => `${i.indId} (${brandOf[i.accountId]})`))];
+  if (noBatch.length) throw new Error(`No ACH batch is set for the brand of: ${noBatch.join(', ')}. Set it under Accounting → ACH settings → Brands.`);
   const missing = items.filter((i) => { const b = pick(i); return !b || !abaOk(b.routing) || !b.account_number; });
   items.forEach((i) => { const b = pick(i) || {}; i.routing = b.routing; i.account = b.account_number; i.type = b.acct_type; });
   return { items, missing };
