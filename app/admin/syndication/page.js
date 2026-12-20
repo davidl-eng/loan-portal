@@ -1,7 +1,8 @@
 import ProductFilter, { productOf, onlyProduct } from '../product-filter';
 import Link from 'next/link';
+import SyndReport from './report';
 import { staffOnly } from '../guard';
-import { loadAll } from '@/lib/data';
+import { loadAll, loadBrands } from '@/lib/data';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import { syndicationRows, totalsBy, payoutsFor, suggestFloat, brokerLedger } from '@/lib/syndication.mjs';
 import { deletePartner, sendPartnerLogin, saveSyndicator, saveBroker, savePayouts, markPayoutPaid, deletePayout, recordContribution, saveSyndSettings, requestFloatFee, requestChargeback, decide, payBroker } from './actions';
@@ -15,7 +16,7 @@ import { nextBizDay } from '@/lib/ach.mjs';
 
 export const dynamic = 'force-dynamic';
 const pc = (x) => (Number(x) * 100).toFixed(2).replace(/\.00$/, '') + '%';
-const TABS = [['syndicators', 'Syndicators'], ['payouts', 'Weekly payouts'], ['contributions', 'Contributions'], ['approvals', 'Approvals'], ['brokers', 'Brokers'], ['pay', 'Pay (ACH)'], ['deals', 'By deal']];
+const TABS = [['syndicators', 'Syndicators'], ['payouts', 'Weekly payouts'], ['contributions', 'Contributions'], ['approvals', 'Approvals'], ['brokers', 'Brokers'], ['pay', 'Pay (ACH)'], ['deals', 'By deal'], ['report', 'Syndication report']];
 // Most recent Friday on or before a date
 const lastFriday = (iso) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 2) % 7)); return d.toISOString().slice(0, 10); };
 
@@ -34,6 +35,7 @@ export default async function Syndication({ searchParams }) {
   const sName = Object.fromEntries((synds || []).map((x) => [x.id, x.name])), bName = Object.fromEntries((brokers || []).map((x) => [x.id, x.name]));
   const pendingFloat = (floats || []).filter((f) => f.status === 'pending'), pendingCb = (bpays || []).filter((p) => p.kind === 'chargeback' && p.status === 'pending');
   const list = onlyProduct(all, P);
+  const bnames = Object.fromEntries((await loadBrands(sb)).map((b) => [b.code, b.name]));
   const { rows, draws } = syndicationRows(list, parts || [], synds || [], brokers || []);
   const full = P ? syndicationRows(all, parts || [], synds || [], brokers || []) : { rows, draws };
   const byS = totalsBy(rows, 'syndicatorId');
@@ -89,6 +91,7 @@ export default async function Syndication({ searchParams }) {
       {canEdit && <div className="card"><h3>{edit && brokers?.find((b) => b.id === edit) ? 'Edit broker' : 'Add a broker'}</h3><Brk key={edit || 'new'} b={brokers?.find((b) => b.id === edit)} /></div>}
     </div>}
 
+    {tab === 'report' && <SyndReport {...{ q, list, rows, draws, synds: synds || [], payouts: payouts || [], brandName: (c) => bnames[c] || c, today, P }} />}
     {tab === 'deals' && <div className="card" style={{ marginTop: 14, overflowX: 'auto' }}><table className="tight"><thead><tr><th>Deal</th><th>Draw</th><th className="num">Amount</th><th>Broker</th><th className="num">Commission</th><th>Syndicators</th><th className="num">Lender share</th><th className="num">Collected</th><th className="num">RTR outstanding</th></tr></thead><tbody>
       {draws.map(({ a, d, comm, brokers: bl, synd, ours, over, collected, outstanding }) => <tr key={d.id}><td><Link href={`/admin/accounts/${a.id}#syndication`}>{a.dealId}</Link> <span className="small">{a.name}</span></td><td>{fdate(d.date)}</td><td className="num">{money(d.amount)}</td>
         <td className="small">{(bl || []).map((b) => `${brokerOf[b.brokerId]?.name || '?'} ${pc(b.up)}`).join(', ') || '—'}</td><td className="num">{comm ? money(comm) : '—'}</td>
