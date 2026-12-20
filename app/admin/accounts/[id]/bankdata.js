@@ -1,5 +1,6 @@
 import { money, fdate } from '@/lib/fmt';
 import { sampleBank } from '@/lib/plaidsample.mjs';
+import BankTransactions from './bank-tx';
 
 const W = 760, H = 180, PL = 58, PR = 12, PT = 10, PB = 24;
 // Daily ending balance, 90 days (one series: no legend). Hover a day for its balance.
@@ -37,6 +38,7 @@ export default function BankData({ a, c, today, demo, bankLabel }) {
       <Tile l="Returned items, 90 days" v={b.nsf90} bad={b.nsf90 > 0} />
     </div>
     <div className="card" style={{ marginTop: 10 }}><h3 style={{ margin: '0 0 6px' }}>Daily ending balance, last 90 days</h3><BalanceChart series={b.series} /><div className="sub small">Red dots: days below zero. Hover the chart for any day's balance.</div></div>
+    <BankTransactions tx={b.all} bank={b.bank} />
     <div style={{ marginTop: 10 }}>
       <div className="card" style={{ overflowX: 'auto' }}><h3 style={{ margin: '0 0 6px' }}>By month</h3>
         <table className="tight"><thead><tr><th>Month</th><th className="num">Deposits</th><th className="num">#</th><th className="num">Avg balance</th><th className="num">Ending</th><th className="num">Neg days</th><th className="num">Returns</th><th className="num">Our debits</th></tr></thead>
@@ -45,8 +47,5 @@ export default function BankData({ a, c, today, demo, bankLabel }) {
         {b.others.length ? <table className="tight"><thead><tr><th>Lender (as on the statement)</th><th className="num">Amount</th><th>How often</th><th>Since</th></tr></thead><tbody>{b.others.map((o) => <tr key={o.name}><td>{o.name}</td><td className="num">{money(o.amount)}</td><td>{o.freq}</td><td>{fdate(o.first)}</td></tr>)}</tbody></table> : <p className="sub">None found in 90 days.</p>}
       </div>
     </div>
-    <details className="card" style={{ marginTop: 10 }}><summary><b>Recent transactions</b> <span className="sub small">last 25</span></summary>
-      <table className="tight" style={{ marginTop: 8 }}><thead><tr><th>Date</th><th>Description</th><th>Category</th><th className="num">Amount</th><th className="num">Balance</th></tr></thead>
-        <tbody>{b.recent.map((t, i) => <tr key={i} style={t.ours || t.other ? { fontWeight: 600 } : {}}><td>{fdate(t.date)}</td><td>{t.name}</td><td>{t.ret ? <span className="tag bad">{t.cat} {t.ret}</span> : t.other ? <span className="tag warn">{t.cat}</span> : t.cat}</td><td className="num" style={{ color: t.amount < 0 ? 'var(--ink)' : 'var(--ok)' }}>{money(t.amount)}</td><td className="num">{money(t.bal)}</td></tr>)}</tbody></table></details>
   </div>);
 }
