@@ -2,7 +2,7 @@
 import { useActionState, useEffect, useMemo, useState } from 'react';
 import { matchBankRows, BK_COLS, RCODES, ALL_DEBITS_HEAD } from '@/lib/ach.mjs';
 import { createAchBatch, downloadBatch, postBankRows, revealBankNumber, recordSheetFile, allDebitsSheet } from './actions';
-import { buildFile, readFile, parseDebitSheet, sheetBatches } from '@/lib/nacha.mjs';
+import { buildFile, readFile, parseDebitSheet, sheetBatches, brandTotals, TOTAL_ROWS, WEEKDAYS } from '@/lib/nacha.mjs';
 
 const money = (x) => (x < 0 ? '−' : '') + '$' + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function save(blob, name) { const u = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 2000); }
@@ -205,12 +205,7 @@ export function SheetToAch({ settings, originators }) {
         {done?.ok && <div className="msg ok" style={{ marginTop: 10 }}>File downloaded and totals saved. Next file starts at trace {seq}. Upload it to the bank, then check the totals the bank shows match the ones above.</div>}
         {done?.error && <div className="msg err" style={{ marginTop: 10 }}>{done.error}</div>}
       </div>
-      {(() => { const inFile = new Set((B?.batches || []).flatMap((b) => b.entries.map((e) => e.row))); const T = {};
-        for (const r of rows) if (inFile.has(r.n)) { const t = (T[r.debitType || '(no debit type)'] ||= { n: 0, amt: 0 }); t.n++; t.amt = Math.round((t.amt + r.amount) * 100) / 100; }
-        const keys = Object.keys(T).sort(); if (!keys.length) return null;
-        return <details className="card" style={{ marginTop: 14 }}><summary><b>Totals by debit type</b> <span className="sub small">· {keys.length} types, e.g. Daily Orange-D, Monday Epic-M</span></summary>
-          <table className="tight" style={{ marginTop: 8 }}><thead><tr><th>Debit type</th><th className="num">Debits</th><th className="num">Total</th></tr></thead>
-            <tbody>{keys.map((k) => <tr key={k}><td>{k}</td><td className="num">{T[k].n}</td><td className="num">{money(T[k].amt)}</td></tr>)}</tbody></table></details>; })()}
+      <BrandTotals rows={rows.filter((r) => r.active)} title="All totals by brand" sub="from this sheet's active rows" />
       <div className="card" style={{ marginTop: 14, overflowX: 'auto' }}>
         <div className="row"><h3 style={{ margin: 0 }}>Rows</h3><div className="sp" />
           <select value={showRows} onChange={(e) => setShowRows(e.target.value)} style={{ width: 'auto' }}><option value="warn">To review ({warn.length})</option><option value="frozen">Frozen, not debited ({frozen.length})</option><option value="all">All ({rows.length})</option></select></div>
@@ -254,4 +249,23 @@ export function AllDebitsButton() {
   })(); }, [st]);
   return <>{st?.err && <span className="tag bad">{st.err}</span>}{st?.skipped?.length > 0 && <span className="small sub">Left out (no amount or bank account): {st.skipped.join(', ')}</span>}
     <button className="btn" formAction={act} disabled={pending}>{pending ? 'Working…' : 'Download All Debits sheet'}</button></>;
+}
+
+// The workbook's "All Totals" tab: per brand, count and total for Daily, each weekday, Next Day and Same Day, then each weekday's batch total.
+export function BrandTotals({ rows, title, sub, open = true }) {
+  const T = brandTotals(rows); if (!T.brands.length) return null;
+  const whens = [...TOTAL_ROWS, ...(T.brands.some((b) => T.cell[b].Other) ? ['Other'] : [])];
+  const tot = (w) => T.brands.reduce((s, b) => ({ n: s.n + (T.cell[b][w]?.n || 0), amt: Math.round((s.amt + (T.cell[b][w]?.amt || 0)) * 100) / 100 }), { n: 0, amt: 0 });
+  const cellv = (c) => (c && c.n ? <>{money(c.amt)}<div className="sub small">{c.n} debit{c.n === 1 ? '' : 's'}</div></> : <span className="sub">–</span>);
+  const label = (w) => (w === 'Daily' || w === 'Other' || w.includes('Day') && w.includes(' ') ? w : `${w} weekly`);
+  const xl = [{ sheet: 'All Totals', data: [['', ...T.brands.flatMap((b) => [`${b} count`, `${b} total`]), 'All count', 'All total'].map((v) => ({ value: v, fontWeight: 'bold' })),
+    ...whens.map((w) => [label(w), ...T.brands.flatMap((b) => [T.cell[b][w]?.n || 0, T.cell[b][w]?.amt || 0]), tot(w).n, tot(w).amt]),
+    ...WEEKDAYS.map((d) => [`${d} batch total`, ...T.brands.flatMap((b) => ['', T.batch[b][d]]), '', T.brands.reduce((s, b) => s + T.batch[b][d], 0)])] }];
+  return <details className="card" style={{ marginTop: 14, overflowX: 'auto' }} open={open}><summary><b>{title}</b> <span className="sub small">· {sub}</span></summary>
+    <div className="row" style={{ marginTop: 6 }}><span className="sub small">Batch total for a weekday = all daily debits plus that weekday's weekly debits.</span><div className="sp" /><ExcelButton name="All totals" label="All totals to Excel" sheets={xl} /></div>
+    <table className="tight" style={{ marginTop: 8 }}><thead><tr><th />{T.brands.map((b) => <th key={b} className="num">{b}</th>)}<th className="num">All brands</th></tr></thead><tbody>
+      {whens.map((w) => <tr key={w}><td className="nw">{label(w)}</td>{T.brands.map((b) => <td key={b} className="num">{cellv(T.cell[b][w])}</td>)}<td className="num"><b>{cellv(tot(w))}</b></td></tr>)}
+      {WEEKDAYS.map((d, k) => <tr key={d} style={{ background: 'var(--okbg, #eaf6ee)', ...(k === 0 ? { borderTop: '2px solid var(--line)' } : {}) }}><td className="nw"><b>{d} batch total</b></td>
+        {T.brands.map((b) => <td key={b} className="num">{money(T.batch[b][d])}</td>)}<td className="num"><b>{money(T.brands.reduce((s, b) => s + T.batch[b][d], 0))}</b></td></tr>)}
+    </tbody></table></details>;
 }

@@ -10,10 +10,10 @@ import { loadAll } from '@/lib/data';
 import { compute } from '@/lib/engine.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import DealChanges from '../deal-changes';
-import { abaOk, bankMap, dailyData, journalRows, glLines, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
+import { abaOk, bankMap, dailyData, journalRows, glLines, nextBizDay, settingsReady, RCODES, debitTypeOf } from '@/lib/ach.mjs';
 import { syndicationRows, partnerGl } from '@/lib/syndication.mjs';
 import { saveBounceSettings, setBooksClose, saveAchSettings, savePortalSettings, saveJobSettings, sendJobNow, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch, clearNow } from './actions';
-import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch, AllDebitsButton } from './client';
+import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch, AllDebitsButton, BrandTotals } from './client';
 import { ConfirmButton } from '@/app/inputs';
 
 export const dynamic = 'force-dynamic';
@@ -110,6 +110,8 @@ export async function Daily({ sb, q, list, s }) {
         </form>
       </div>
     </div>
+    <BrandTotals rows={list.filter(({ a, c }) => a.status !== 'closed' && c.payoff > 0.004 && c.weeklyNow > 0.004).map(({ a, c }) => ({ debitType: debitTypeOf(a).label, amount: c.weeklyNow, active: true }))}
+      title="All totals by brand" sub="every open deal's current payment (deal changes applied), like the workbook's All Totals tab" open={false} />
     <div className="card" style={{ marginTop: 14, overflowX: 'auto' }}>
       <div className="row"><h3 style={{ margin: 0 }}>By deal</h3><div className="sp" />
         <Link className="small" href={`/admin/accounting?${new URLSearchParams({ tab: 'daily', date: D, inc: inc ? '1' : '0', all: q.all === '1' ? '0' : '1' })}`}>{q.all === '1' ? 'Hide deals with no activity' : 'Show deals with no activity'}</Link></div>
