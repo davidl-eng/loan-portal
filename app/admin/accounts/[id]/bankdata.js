@@ -1,6 +1,8 @@
 import { money, fdate } from '@/lib/fmt';
 import { sampleBank } from '@/lib/plaidsample.mjs';
 import BankTransactions from './bank-tx';
+import Link from 'next/link';
+import { bankAlerts } from '@/lib/bankalerts.mjs';
 
 const W = 760, H = 180, PL = 58, PR = 12, PT = 10, PB = 24;
 // Daily ending balance, 90 days (one series: no legend). Hover a day for its balance.
@@ -22,13 +24,15 @@ function BalanceChart({ series }) {
 }
 
 // Bank data from Plaid. Demo deals show sample data (clearly marked); real deals show the connect prompt until Plaid is wired.
-export default function BankData({ a, c, today, demo, bankLabel }) {
+export default function BankData({ a, c, today, demo, bankLabel, rules }) {
   if (!demo) return <div><p className="sub">Not connected. Once Plaid is set up, the merchant links their bank from their portal (or you send them a link), and this shows their daily balances, deposits, other lenders' debits and returned items, refreshed daily and before each new draw.</p></div>;
   const b = sampleBank(a, c, today, bankLabel);
   const Tile = ({ l, v, s, bad }) => <div className="card kpi"><div className="l">{l}</div><div className="v" style={bad ? { color: 'var(--bad)' } : {}}>{v}</div>{s && <div className="s">{s}</div>}</div>;
   return (<div>
     <p className="small" style={{ margin: '0 0 10px' }}><span className="tag warn">Sample data</span> What Plaid would show for this deal. Made-up figures for the demo, not a real bank feed. {b.bank} · refreshed {fdate(b.refreshed)}</p>
-    {b.flags.length > 0 && <div className="card" style={{ background: 'var(--warnbg)', borderColor: '#f5d0a9', marginBottom: 10 }}><b>Worth a look:</b> {b.flags.join(' · ')}</div>}
+    {(() => { const al = bankAlerts(b, rules, today); return al.length > 0 && <div className="card" style={{ background: 'var(--warnbg)', borderColor: '#f5d0a9', marginBottom: 10 }}>
+      <b>Alerts</b> <span className="sub small">· <Link href="/admin/bank-monitor#alerts">all deals' alerts and monitoring options</Link></span>
+      <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>{al.map((x) => <li key={x.key} className="small"><span className={`tag ${x.level === 'high' ? 'bad' : 'warn'}`}>{x.level === 'high' ? 'High' : 'Medium'}</span> <b>{x.title}</b> <span className="sub">· {x.detail}</span></li>)}</ul></div>; })()}
     <div className="grid g6">
       <Tile l="Current balance" v={money(b.current)} bad={b.current < 0} />
       <Tile l="Avg daily balance" v={money(b.avg30)} s={`30 days · 90 days ${money(b.avg90)}`} />

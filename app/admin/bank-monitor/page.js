@@ -5,6 +5,7 @@ import { loadAll, loadBrands } from '@/lib/data';
 import { money, todayNY } from '@/lib/fmt';
 import { monitor } from '@/lib/monitor.mjs';
 import ProductFilter, { productOf, onlyProduct } from '../product-filter';
+import BankAlerts from './alerts';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,14 +18,16 @@ const off = <span className="sub small">–</span>;
 // the bank columns fill in from Plaid once each merchant connects their bank.
 export default async function BankMonitor({ searchParams }) {
   const q = await searchParams;
-  const { sb } = await staffOnly();
+  const { sb, profile } = await staffOnly();
   const P = productOf(q);
-  const [all, brands] = await Promise.all([loadAll(sb), loadBrands(sb)]);
+  const [all, brands, mr, rv] = await Promise.all([loadAll(sb), loadBrands(sb), sb.from('monitor_rules').select('*').eq('id', 1).maybeSingle(), sb.from('bank_alert_reviews').select('*').order('created_at')]);
   const bname = Object.fromEntries(brands.map((b) => [b.code, b.name]));
   const { rows, counts } = monitor(onlyProduct(all, P), todayNY());
   const sb2 = Object.fromEntries(all.filter(({ a }) => isDemoDeal(a)).map(({ a, c }) => [a.id, sampleBank(a, c, todayNY())]));
   const show = q.f && LEVEL[q.f] ? rows.filter((r) => r.level === q.f) : rows;
   const href = (f) => `/admin/bank-monitor?${new URLSearchParams({ ...(P ? { p: P } : {}), ...(f ? { f } : {}) })}`;
+  const aHref = (x) => `/admin/bank-monitor?${new URLSearchParams({ ...(P ? { p: P } : {}), ...x })}`;
+  const openDeals = rows.map((r) => ({ id: r.id, dealId: r.dealId, name: r.name }));
   return (<>
     <h1>Bank monitor</h1>
     <p className="sub">Every open deal, riskiest first. Scored today from bounces, past due and deal changes in the portal. Balance and deposit columns fill in from Plaid once a merchant connects their bank.</p>
@@ -35,6 +38,9 @@ export default async function BankMonitor({ searchParams }) {
       <Link href={href('ok')} style={{ textDecoration: 'none' }}><Tile l="Healthy" v={counts.ok} s="No bounces in 30 days, current" c="var(--ok)" /></Link>
       <Tile l="Bank not connected" v={rows.filter((r) => !sb2[r.id]).length} s={`Plaid isn't connected yet${Object.keys(sb2).length ? ` · demo deals show sample data` : ''}`} />
     </div>
+    {(q.ok || q.err) && <p className={`small tag ${q.err ? 'bad' : 'ok'}`} style={{ marginTop: 8 }}>{q.err || q.ok}</p>}
+    <BankAlerts deals={openDeals} banks={sb2} saved={mr.data?.rules} savedBy={mr.data?.updated_by} reviews={rv.data || []} q={q} href={aHref} canEdit={['owner', 'accounting', 'underwriting'].includes(profile?.role)} />
+    <h2 style={{ marginTop: 18 }}>All open deals</h2>
     {q.f && <p className="small" style={{ marginTop: 8 }}>Showing {LEVEL[q.f]?.[1]} only · <Link href={href()}>show all</Link></p>}
     <div className="card" style={{ marginTop: 12, overflowX: 'auto' }}>
       {!show.length ? <p className="sub">No open deals here.</p> :

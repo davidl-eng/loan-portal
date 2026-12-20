@@ -29,7 +29,7 @@ const Fold = ({ title, sub, id, children }) => <details className="card fold" id
 export default async function Account({ params, searchParams }) {
   const { id } = await params; const q = await searchParams;
   const { sb, profile } = await staffOnly();
-  const [r, brands] = await Promise.all([loadOne(sb, id), loadBrands(sb)]);
+  const [r, brands, mrules] = await Promise.all([loadOne(sb, id), loadBrands(sb), sb.from('monitor_rules').select('rules').eq('id', 1).maybeSingle()]);
   if (!r) notFound();
   const { a, c, requests, offers } = r; const today = todayNY();
   const Hidden = () => <input type="hidden" name="account_id" value={a.id} />;
@@ -97,7 +97,7 @@ export default async function Account({ params, searchParams }) {
     <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'payments')}</h2><PaymentTable a={a} c={c} staff actions={payActions} feeActions={(f) => <form action={deleteFee}><Hidden /><input type="hidden" name="fee_id" value={f.id} /><ConfirmButton className="btn s d" message="Delete this fee?">Delete</ConfirmButton></form>} />
       {c.payoff > 0.004 && <details className="fold" style={{ marginTop: 10 }}><summary className="small"><b>Paydown calculator</b> <span className="sub">· what an extra {T(a, 'payment').toLowerCase()} would do (what the customer sees)</span></summary>
         <div style={{ marginTop: 10 }}><PaydownCalc a={a} asOf={today} /></div></details>}</div>
-    <Fold title="Bank data (Plaid)" id="bank-data" sub={isDemoDeal(a) ? 'sample data for the demo' : 'not connected'}><BankData a={a} c={c} today={today} demo={isDemoDeal(a)} /></Fold>
+    <Fold title="Bank data (Plaid)" id="bank-data" sub={isDemoDeal(a) ? 'sample data for the demo' : 'not connected'}><BankData a={a} c={c} today={today} demo={isDemoDeal(a)} rules={mrules.data?.rules} /></Fold>
     <details className="card fold" id="instructions" open={!!q.bounce || (a.changes || []).length > 0} style={{ marginTop: 12 }}><summary><b>Debit instructions</b><span className="sub small"> · {(a.changes || []).length ? `${a.changes.length} active` : 'skip, change or add a debit'}</span></summary>
       <div className="unbox" style={{ marginTop: 10 }}><Instructions sb={sb} a={a} c={c} bounce={q.bounce} today={today} canAdd={['owner', 'accounting', 'underwriting', 'servicing'].includes(profile.role)} /></div></details>
     <Fold title="Paydown offers" id="offers" sub={(() => { const o = offers.filter((x) => ['offered', 'accepted'].includes(x.status)); return o.length ? `${o.filter((x) => x.status === 'offered').length} waiting on the client, ${o.filter((x) => x.status === 'accepted').length} confirmed` : 'write up a discount agreed with the client'; })()}>
