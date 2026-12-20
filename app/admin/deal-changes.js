@@ -7,6 +7,7 @@ import { addInstructionSet } from './actions';
 import InstrSteps from './accounts/[id]/instr-steps';
 import DebitCalendar from './debit-calendar';
 import ChangesCalendar from './changes-calendar';
+import DealTasks from './deal-tasks';
 
 const when = (iso) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' });
 const day = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -79,6 +80,8 @@ export default async function DealChanges({ sb, list, userId, mine, base, days =
         {sel && <Link className="small" href={`/admin/accounts/${sel.id}#instructions`}>Open {sel.dealId}'s page</Link>}</form>
       {sel ? <>{form}<div style={{ marginTop: 14 }}><b>{sel.dealId} payment calendar</b> <span className="sub small">· with every active instruction applied</span><DebitCalendar a={sel} banks={banks} today={today} /></div></> : <div className="sub small" style={{ marginTop: 6 }}>Pick the deal, then enter one or more steps: skip payments, change the amount, a one-time debit, or switch the account debited. Saving updates the schedule and the debit list and emails accounting and underwriting.</div>}
     </div>}
+    <DealTasks all={all} cancelled={cancelled} list={list} label={label} banks={banks} today={today} show={q.tasks}
+      href={(t) => { const u = new URLSearchParams(keep); if (t === 'all') u.set('tasks', 'all'); else u.delete('tasks'); return `${path}?${u}#tasks`; }} />
     <details className="card" open><summary><h3 style={{ display: 'inline' }}>Calendar of all deal changes</h3> <span className="sub small">· every deal with an active instruction</span></summary>
       <ChangesCalendar list={list} banks={banks} today={today} /></details>
     <div className="card" style={{ overflowX: 'auto' }}><h3>Debits changed by instructions · last week and next {days} business days</h3>
