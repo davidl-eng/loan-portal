@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { compute } from '@/lib/engine.mjs';
 import { bankMap, dailyData, nextBizDay } from '@/lib/ach.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
-import { KIND, stepText, byStep, regularOf } from '@/lib/instrtext.mjs';
+import { KIND, SHORT, stepText, stepDates, shortBank, byName, byStep, regularOf } from '@/lib/instrtext.mjs';
 import { addInstructionSet } from './actions';
 import InstrSteps from './accounts/[id]/instr-steps';
 import DebitCalendar from './debit-calendar';
@@ -92,15 +92,20 @@ export default async function DealChanges({ sb, list, userId, mine, base, days =
     <div className="card" style={{ overflowX: 'auto' }}><h3>Instruction log</h3>
       <div className="seg" style={{ margin: '6px 0 10px' }}>{tab('all', 'Everyone')}{tab('mine', 'Entered by me')}</div>
       <p className="sub small">Permanent: each step shows who entered it and when, and none can be edited or deleted. A cancellation is its own entry.</p>
-      <table className="tight"><thead><tr><th>Entered</th><th>By</th><th>Deal</th><th>Steps</th><th>Reason</th></tr></thead><tbody>
-        {groups.map((g) => { const a = deals[g.first.account_id]; return <tr key={g.key}>
-          <td className="small nw">{when(g.first.created_at)}</td><td className="small">{g.first.requested_email || 'unknown'}</td>
-          <td className="nw"><Link href={`/admin/accounts/${g.first.account_id}#instructions`}>{a?.dealId}</Link><div className="small">{a?.name}</div></td>
-          <td><ol style={{ margin: 0, paddingLeft: 18 }}>{g.steps.map((x) => { const cx = cancelled[x.id];
-            const t = x.kind === 'cancel' ? (() => { const o = all.find((y) => y.id === x.cancels); return o ? `${KIND[o.kind]}: ${stepText(o, label, ctxOf(o.account_id))}` : 'an earlier instruction'; })() : stepText(x, label, ctxOf(x.account_id));
-            return <li key={x.id} className="small" style={cx ? { color: 'var(--sub, #667085)' } : undefined}><b>{x.kind === 'cancel' ? 'Cancelled' : KIND[x.kind]}:</b> {t}
-              {cx ? <> <span className="tag">cancelled {fdate(cx.created_at.slice(0, 10))} by {cx.requested_email}</span></> : x.kind !== 'cancel' ? <> <span className="tag ok">active</span></> : null}</li>; })}</ol></td>
-          <td className="small">{g.first.note}</td></tr>; })}
-        {!groups.length && <tr><td colSpan={5} className="empty">{mine ? 'You have not entered any instructions.' : 'No instructions yet.'}</td></tr>}</tbody></table></div>
+      <table className="tight"><thead><tr><th>Entered</th><th>Deal</th><th>Instruction</th><th>Dates</th><th className="num">Amount</th><th>Account</th><th>By</th><th>Reason</th><th>Status</th></tr></thead><tbody>
+        {groups.flatMap((g) => g.steps.map((x, n) => { const a = deals[x.account_id]; const cx = cancelled[x.id]; const o = x.kind === 'cancel' ? all.find((y) => y.id === x.cancels) : null;
+          const tip = `${x.kind === 'cancel' ? (o ? `Cancels: ${stepText(o, label, ctxOf(o.account_id))}` : 'Cancels an earlier instruction') : stepText(x, label, ctxOf(x.account_id))}${g.first.note ? ` Reason: ${g.first.note}` : ''}`;
+          return <tr key={x.id} title={tip} style={{ ...(cx || x.kind === 'cancel' ? { color: 'var(--sub, #667085)' } : {}), ...(n === 0 ? { borderTop: '2px solid var(--line)' } : {}) }}>
+            <td className="small nw" title={when(x.created_at)}>{n === 0 ? new Date(x.created_at).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' }) : ''}</td>
+            <td className="nw">{n === 0 && <Link href={`/admin/accounts/${x.account_id}#instructions`}>{a?.dealId}</Link>}</td>
+            <td className="nw"><b>{SHORT[x.kind]}</b>{o && <span className="small"> {SHORT[o.kind].toLowerCase()} {stepDates(o)}</span>}</td>
+            <td className="small nw">{x.kind === 'cancel' ? '' : stepDates(x)}</td>
+            <td className="num nw">{x.amount != null && x.kind !== 'cancel' ? money(Number(x.amount)) : ''}</td>
+            <td className="small nw">{x.bank_account_id ? shortBank(label[x.bank_account_id]) || 'other' : ''}</td>
+            <td className="small nw">{n === 0 ? byName(x.requested_email) : ''}</td>
+            <td className="small" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n === 0 ? g.first.note : ''}</td>
+            <td className="small nw">{x.kind === 'cancel' ? '' : cx ? <span className="tag" title={`Cancelled ${when(cx.created_at)} by ${cx.requested_email}`}>Cancelled</span> : <span className="tag ok">Active</span>}</td></tr>; }))}
+        {!groups.length && <tr><td colSpan={9} className="empty">{mine ? 'You have not entered any instructions.' : 'No instructions yet.'}</td></tr>}</tbody></table>
+      {groups.length > 0 && <p className="sub small" style={{ marginTop: 6 }}>Steps entered together are grouped under one line. Hover over a row for the full wording and reason.</p>}</div>
   </div>);
 }

@@ -3,9 +3,10 @@ import { addInstructionSet, cancelInstruction } from '@/app/admin/actions';
 import InstrSteps from './instr-steps';
 import DebitCalendar from '../../debit-calendar';
 import { bankMap } from '@/lib/ach.mjs';
-import { KIND, stepText, byStep, regularOf } from '@/lib/instrtext.mjs';
+import { KIND, SHORT, stepText, stepDates, shortBank, byName, byStep, regularOf } from '@/lib/instrtext.mjs';
 import { Money, ConfirmButton } from '@/app/inputs';
 
+const shortDay = (iso) => new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric' });
 const when = (iso) => new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' });
 
 // Debit instructions on one deal: a permanent log of who asked for what, and the form to add one.
@@ -29,15 +30,22 @@ export default async function Instructions({ sb, a, c, bounce, canAdd, today }) 
     {canAdd && <InstrSteps action={addInstructionSet} accountId={a.id} today={today} ctx={ctx} bounce={bounce || ''}
       banks={banks.map((b) => ({ id: b.id, label: label[b.id] }))} returned={returned.map((p) => ({ id: p.id, label: `${fdate(p.date)} · ${money(p.amount)} · ${p.retCode || 'returned'}` }))} />}
     <details className="fold" open={(a.changes || []).length > 0} style={{ marginTop: 12 }}><summary className="small"><b>Payment calendar</b> <span className="sub">· with every active instruction applied</span></summary><DebitCalendar a={a} banks={bankMap(bk)} today={today} /></details>
-    <table className="tight" style={{ marginTop: 12 }}><thead><tr><th>Entered</th><th>By</th><th>Instruction</th><th>Bounce</th><th>Reason</th><th>Status</th><th /></tr></thead><tbody>
-      {list.map((x) => { const cx = cancelled[x.id]; const b = x.payment_id && pay[x.payment_id];
-        return <tr key={x.id} style={cx || x.kind === 'cancel' ? { color: 'var(--sub, #667085)' } : undefined}>
-          <td className="small nw">{when(x.created_at)}</td><td className="small">{x.requested_email || 'unknown'}</td>
-          <td><b>{KIND[x.kind]}</b>{inSet(x) && <span className="tag" style={{ marginLeft: 6 }}>Set {setNo[x.set_id]}</span>}<div className="small">{what(x)}</div></td>
-          <td className="small">{b ? `${fdate(b.date)} ${money(b.amount)} ${b.retCode || ''}` : ''}</td><td className="small">{x.note}</td>
-          <td className="small">{x.kind === 'cancel' ? '' : cx ? <>Cancelled {when(cx.created_at)} by {cx.requested_email}</> : <span className="tag ok">Active</span>}</td>
-          <td>{canAdd && x.kind !== 'cancel' && !cx && <form action={cancelInstruction} className="row" style={{ gap: 4 }}><H /><input type="hidden" name="id" value={x.id} />
-            <input name="note" required placeholder="Why cancel" style={{ width: 120 }} /><ConfirmButton className="btn s d" message="Cancel this instruction? The schedule goes back as if it hadn't been given. The cancellation is recorded with your name.">Cancel</ConfirmButton></form>}</td></tr>; })}
-      {!list.length && <tr><td colSpan={7} className="empty">No instructions on this deal.</td></tr>}</tbody></table>
+    <table className="tight" style={{ marginTop: 12 }}><thead><tr><th>Entered</th><th>Instruction</th><th>Dates</th><th className="num">Amount</th><th>Account</th><th>By</th><th>Reason</th><th>Status</th><th /></tr></thead><tbody>
+      {list.map((x) => { const cx = cancelled[x.id]; const b = x.payment_id && pay[x.payment_id]; const o = x.kind === 'cancel' ? list.find((y) => y.id === x.cancels) : null;
+        const tip = `${what(x)}${b ? ` Answers the bounce of ${fdate(b.date)} (${money(b.amount)} ${b.retCode || ''}).` : ''}${x.note ? ` Reason: ${x.note}` : ''}`;
+        return <tr key={x.id} title={tip} style={cx || x.kind === 'cancel' ? { color: 'var(--sub, #667085)' } : undefined}>
+          <td className="small nw" title={when(x.created_at)}>{shortDay(x.created_at)}</td>
+          <td className="nw"><b>{SHORT[x.kind]}</b>{o && <span className="small"> {SHORT[o.kind].toLowerCase()} {stepDates(o)}</span>}{inSet(x) && <span className="tag" style={{ marginLeft: 6 }}>Set {setNo[x.set_id]}</span>}{b && <span className="tag warn" style={{ marginLeft: 6 }}>{b.retCode || 'bounce'}</span>}</td>
+          <td className="small nw">{x.kind === 'cancel' ? '' : stepDates(x)}</td>
+          <td className="num nw">{x.amount != null && x.kind !== 'cancel' ? money(Number(x.amount)) : ''}</td>
+          <td className="small nw">{x.bank_account_id ? shortBank(label[x.bank_account_id]) || 'other' : ''}</td>
+          <td className="small nw">{byName(x.requested_email)}</td>
+          <td className="small" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.note}</td>
+          <td className="small nw">{x.kind === 'cancel' ? '' : cx ? <span className="tag" title={`Cancelled ${when(cx.created_at)} by ${cx.requested_email}`}>Cancelled</span> : <span className="tag ok">Active</span>}</td>
+          <td className="nw">{canAdd && x.kind !== 'cancel' && !cx && <details><summary className="btn s d" style={{ listStyle: 'none', display: 'inline-block' }}>Cancel</summary>
+            <form action={cancelInstruction} className="row" style={{ gap: 4, marginTop: 4 }}><H /><input type="hidden" name="id" value={x.id} />
+            <input name="note" required placeholder="Why cancel" style={{ width: 130 }} /><ConfirmButton className="btn s d" message="Cancel this instruction? The schedule goes back as if it hadn't been given. The cancellation is recorded with your name.">Confirm</ConfirmButton></form></details>}</td></tr>; })}
+      {!list.length && <tr><td colSpan={9} className="empty">No instructions on this deal.</td></tr>}</tbody></table>
+    {list.length > 0 && <p className="sub small" style={{ marginTop: 6 }}>Hover over a row for the full wording, the bounce it answers and the reason.</p>}
   </>);
 }
