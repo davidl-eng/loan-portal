@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { staffOnly } from '../guard';
 import { loadAll } from '@/lib/data';
 import { todayNY } from '@/lib/fmt';
-import { abaOk, buildNacha, matchBankRows, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
+import { abaOk, buildNacha, matchBankRows, nextBizDay, settingsReady, RCODES, instrBankId } from '@/lib/ach.mjs';
 
 // Accounting writes: owner and accounting only. The database enforces the same rule.
 async function acctOnly() {
@@ -137,7 +137,8 @@ async function batchItems(sb, { payIds, drawIds, purpose }) {
   const all = await loadAll(sb);
   const items = [];
   for (const { a, c } of all) {
-    for (const p of a.payments) if (payIds.includes(p.id)) items.push({ credit: false, accountId: a.id, bankId: p.bankId, paymentId: p.id, amount: p.amount, name: a.name, indId: a.dealId, trace: p.trace });
+    // a debit with no account saved on it (entered by hand, or from an approved request) follows any account-switch instruction for its date
+    for (const p of a.payments) if (payIds.includes(p.id)) items.push({ credit: false, accountId: a.id, bankId: p.bankId || instrBankId(a, p.date), paymentId: p.id, amount: p.amount, name: a.name, indId: a.dealId, trace: p.trace });
     for (const d of a.draws) if (drawIds.includes(d.id)) items.push({ credit: true, accountId: a.id, drawId: d.id, amount: c.perDraw[d.id].net, name: a.name, indId: a.dealId });
   }
   const ids = [...new Set(items.map((i) => i.accountId))];
