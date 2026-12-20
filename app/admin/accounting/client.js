@@ -1,7 +1,7 @@
 'use client';
 import { useActionState, useEffect, useMemo, useState } from 'react';
-import { matchBankRows, BK_COLS, RCODES } from '@/lib/ach.mjs';
-import { createAchBatch, downloadBatch, postBankRows, revealBankNumber, recordSheetFile } from './actions';
+import { matchBankRows, BK_COLS, RCODES, ALL_DEBITS_HEAD } from '@/lib/ach.mjs';
+import { createAchBatch, downloadBatch, postBankRows, revealBankNumber, recordSheetFile, allDebitsSheet } from './actions';
 import { buildFile, readFile, parseDebitSheet, sheetBatches } from '@/lib/nacha.mjs';
 
 const money = (x) => (x < 0 ? '−' : '') + '$' + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -205,6 +205,12 @@ export function SheetToAch({ settings, originators }) {
         {done?.ok && <div className="msg ok" style={{ marginTop: 10 }}>File downloaded and totals saved. Next file starts at trace {seq}. Upload it to the bank, then check the totals the bank shows match the ones above.</div>}
         {done?.error && <div className="msg err" style={{ marginTop: 10 }}>{done.error}</div>}
       </div>
+      {(() => { const inFile = new Set((B?.batches || []).flatMap((b) => b.entries.map((e) => e.row))); const T = {};
+        for (const r of rows) if (inFile.has(r.n)) { const t = (T[r.debitType || '(no debit type)'] ||= { n: 0, amt: 0 }); t.n++; t.amt = Math.round((t.amt + r.amount) * 100) / 100; }
+        const keys = Object.keys(T).sort(); if (!keys.length) return null;
+        return <details className="card" style={{ marginTop: 14 }}><summary><b>Totals by debit type</b> <span className="sub small">· {keys.length} types, e.g. Daily Orange-D, Monday Epic-M</span></summary>
+          <table className="tight" style={{ marginTop: 8 }}><thead><tr><th>Debit type</th><th className="num">Debits</th><th className="num">Total</th></tr></thead>
+            <tbody>{keys.map((k) => <tr key={k}><td>{k}</td><td className="num">{T[k].n}</td><td className="num">{money(T[k].amt)}</td></tr>)}</tbody></table></details>; })()}
       <div className="card" style={{ marginTop: 14, overflowX: 'auto' }}>
         <div className="row"><h3 style={{ margin: 0 }}>Rows</h3><div className="sp" />
           <select value={showRows} onChange={(e) => setShowRows(e.target.value)} style={{ width: 'auto' }}><option value="warn">To review ({warn.length})</option><option value="frozen">Frozen, not debited ({frozen.length})</option><option value="all">All ({rows.length})</option></select></div>
@@ -234,4 +240,18 @@ export function SheetToAch({ settings, originators }) {
       </div>}
     </div>
   </>);
+}
+
+// Inside the daily cash report's form: downloads the ticked debits as the "All Debits" sheet, ready for the Daily ACH file step.
+export function AllDebitsButton() {
+  const [st, act, pending] = useActionState(allDebitsSheet, null);
+  useEffect(() => { (async () => {
+    if (!st?.rows?.length) return;
+    const { default: write } = await import('write-excel-file/universal');
+    const head = ALL_DEBITS_HEAD.map((v) => ({ value: v, fontWeight: 'bold' }));
+    const data = [head, ...st.rows.map((r) => r.map((v, i) => (i === 5 ? { value: v, type: Number, format: '$#,##0.00' } : { value: String(v ?? ''), type: String })))];
+    save(await write(data, { sheet: 'All Debits' }).toBlob(), `All Debits ${st.eff || ''}.xlsx`);
+  })(); }, [st]);
+  return <>{st?.err && <span className="tag bad">{st.err}</span>}{st?.skipped?.length > 0 && <span className="small sub">Left out (no amount or bank account): {st.skipped.join(', ')}</span>}
+    <button className="btn" formAction={act} disabled={pending}>{pending ? 'Working…' : 'Download All Debits sheet'}</button></>;
 }

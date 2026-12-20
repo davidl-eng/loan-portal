@@ -13,7 +13,7 @@ import DealChanges from '../deal-changes';
 import { abaOk, bankMap, dailyData, journalRows, glLines, nextBizDay, settingsReady, RCODES } from '@/lib/ach.mjs';
 import { syndicationRows, partnerGl } from '@/lib/syndication.mjs';
 import { saveBounceSettings, setBooksClose, saveAchSettings, savePortalSettings, saveJobSettings, sendJobNow, saveOriginator, saveBrandBatch, initiateDebits, markBatchSent, voidBatch, clearNow } from './actions';
-import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch } from './client';
+import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch, AllDebitsButton } from './client';
 import { ConfirmButton } from '@/app/inputs';
 
 export const dynamic = 'force-dynamic';
@@ -106,7 +106,7 @@ export async function Daily({ sb, q, list, s }) {
             {R.deals.flatMap((d) => d.credits.map((x) => <tr key={x.drawId}><td /><td className="mono">{d.dealId}</td><td>{d.name}</td><td>Credit · Draw {x.n}</td><td>{d.okBank ? d.bank : <span className="tag bad">No valid bank account</span>}</td><td className="num">−{money(x.net)}</td></tr>))}
             {!debits.length && !S('credit') && <tr><td colSpan={6} className="empty">Nothing to initiate for this date.</td></tr>}
           </tbody></table>
-          {debits.length > 0 && <div className="row" style={{ marginTop: 10 }}><span className="sub small">Creates pending debits dated {fdate(R.E)} on each ticked deal (skips any already initiated). Draw credits are already queued in ACH batches.</span><div className="sp" /><button className="btn p">Initiate checked debits</button></div>}
+          {debits.length > 0 && <div className="row" style={{ marginTop: 10 }}><span className="sub small">Creates pending debits dated {fdate(R.E)} on each ticked deal (skips any already initiated). Draw credits are already queued in ACH batches. The All Debits sheet has the same columns as your master workbook (Debit Type such as "Daily Trueline-D"), and can be loaded on the Daily ACH file tab to build and check the NACHA file.</span><div className="sp" /><AllDebitsButton /><button className="btn p">Initiate checked debits</button></div>}
         </form>
       </div>
     </div>

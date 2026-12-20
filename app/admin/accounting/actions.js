@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { staffOnly } from '../guard';
 import { loadAll } from '@/lib/data';
 import { todayNY } from '@/lib/fmt';
-import { abaOk, buildNacha, matchBankRows, nextBizDay, settingsReady, RCODES, instrBankId } from '@/lib/ach.mjs';
+import { abaOk, buildNacha, matchBankRows, nextBizDay, settingsReady, RCODES, instrBankId, allDebitsRow } from '@/lib/ach.mjs';
 
 // Accounting writes: owner and accounting only. The database enforces the same rule.
 async function acctOnly() {
@@ -390,4 +390,26 @@ export async function markCommissionsPaid(fd) {
   if (error) to({ err: error.message });
   revalidatePath('/admin/accounting'); revalidatePath('/admin/syndication');
   to({ ok: `${rows.length} commission payment${rows.length === 1 ? '' : 's'} recorded, ${rows.reduce((t, r) => t + r.amount, 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' })}` });
+}
+
+// The day's debits as the master workbook's "All Debits" sheet (full bank numbers, owner/accounting only, logged in the audit log).
+export async function allDebitsSheet(prev, fd) {
+  try {
+    const { sb } = await acctOnly();
+    const ids = fd.getAll('ids'); if (!ids.length) return { err: 'Tick at least one deal.' };
+    const all = await loadAll(sb); const byId = Object.fromEntries(all.map((r) => [r.a.id, r.a]));
+    const { data: brands } = await sb.from('brands').select('code,originator');
+    const orig = Object.fromEntries((brands || []).map((b) => [b.code, b.originator || '']));
+    const { data: nums, error } = await sb.rpc('bank_numbers', { ids, purpose: 'All Debits sheet' });
+    if (error) return { err: error.message };
+    const byBank = Object.fromEntries((nums || []).map((b) => [b.id, b])), prim = Object.fromEntries((nums || []).filter((b) => b.is_primary).map((b) => [b.account_id, b]));
+    const rows = [], skipped = [];
+    for (const id of ids) {
+      const a = byId[id], amt = Number(fd.get('amt_' + id)), bid = fd.get('bank_' + id);
+      const b = (bid && byBank[bid]) || prim[id];
+      if (!a || !(amt > 0) || !b) { skipped.push(a?.dealId || id); continue; }
+      rows.push(allDebitsRow(a, amt, b, orig[a.brand || 'trueline'] || 'TrlnPmt'));
+    }
+    return { rows, skipped, eff: fd.get('effective') };
+  } catch (e) { return { err: errMsg(e) }; }
 }
