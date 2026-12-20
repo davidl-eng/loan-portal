@@ -13,7 +13,7 @@ async function acctOnly() {
   return w;
 }
 const go = (tab, msg) => redirect(`/admin/accounting?${new URLSearchParams({ tab, ...msg })}`);
-const errMsg = (e) => (String(e?.digest || e?.message || '').startsWith('NEXT_REDIRECT') ? 'You were signed out (or two-factor is needed). Sign in again and retry.' : e.message);
+const errMsg = (e) => (String(e?.digest || e?.message || '').startsWith('NEXT_REDIRECT') ? 'You were signed out. Sign in again and retry.' : e.message);
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
 const nowNY = () => new Date().toLocaleString('en-US', { timeZone: 'America/New_York', hour12: false, hour: '2-digit', minute: '2-digit' }).replace(/\D/g, '').slice(-4);
 

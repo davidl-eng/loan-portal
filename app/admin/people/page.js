@@ -28,7 +28,7 @@ export default async function People({ searchParams }) {
   const acct = Object.fromEntries((accounts || []).map((a) => [a.id, a]));
   return (<>
     <h1>People &amp; access</h1>
-    <div className="sub">Staff logins need two-factor sign-in. Accounting, underwriting and servicing logins can be limited to a product (line of credit or MCA) and to certain brands under "Sees". Customers see only the account you link them to; syndicators and brokers see only their own deals.</div>
+    <div className="sub">Accounting, underwriting and servicing logins can be limited to a product (line of credit or MCA) and to certain brands under "Sees". Customers see only the account you link them to; syndicators and brokers see only their own deals.</div>
     {q.err && <div className="err card" style={{ marginTop: 12 }}>{q.err}</div>}
     {q.ok && <div className="note" style={{ marginTop: 12 }}>{q.ok}</div>}
     {TEMP_EMAIL_SENDER && <div className="card" style={{ marginTop: 12, borderColor: '#f5c26b', background: '#fef4e6' }}>
@@ -41,7 +41,7 @@ export default async function People({ searchParams }) {
         <div><label>Name</label><input name="full_name" /></div>
         <RoleAccount accounts={accounts || []} syndicators={syndicators || []} brokers={brokers || []} />
       </div>
-      <div className="sub small" style={{ marginTop: 8 }}>They get an email with a link to choose a password. Staff then set up their authenticator app on first sign-in.</div>
+      <div className="sub small" style={{ marginTop: 8 }}>They get an email with a link to choose a password.</div>
       <button className="btn p" style={{ marginTop: 14 }}>Send invitation</button>
     </form>
 
