@@ -1,3 +1,4 @@
+import { isDemoDeal, sampleBank } from '@/lib/plaidsample.mjs';
 import Link from 'next/link';
 import { staffOnly } from '../guard';
 import { loadAll, loadBrands } from '@/lib/data';
@@ -21,6 +22,7 @@ export default async function BankMonitor({ searchParams }) {
   const [all, brands] = await Promise.all([loadAll(sb), loadBrands(sb)]);
   const bname = Object.fromEntries(brands.map((b) => [b.code, b.name]));
   const { rows, counts } = monitor(onlyProduct(all, P), todayNY());
+  const sb2 = Object.fromEntries(all.filter(({ a }) => isDemoDeal(a)).map(({ a, c }) => [a.id, sampleBank(a, c, todayNY())]));
   const show = q.f && LEVEL[q.f] ? rows.filter((r) => r.level === q.f) : rows;
   const href = (f) => `/admin/bank-monitor?${new URLSearchParams({ ...(P ? { p: P } : {}), ...(f ? { f } : {}) })}`;
   return (<>
@@ -31,7 +33,7 @@ export default async function BankMonitor({ searchParams }) {
       <Link href={href('look')} style={{ textDecoration: 'none' }}><Tile l="Needs a look today" v={counts.look} s="2+ bounces, a closed or stopped account, or 7+ days past due" c="var(--bad)" /></Link>
       <Link href={href('watch')} style={{ textDecoration: 'none' }}><Tile l="Watch" v={counts.watch} s="1 bounce, past due, or an active deal change" c="var(--warn)" /></Link>
       <Link href={href('ok')} style={{ textDecoration: 'none' }}><Tile l="Healthy" v={counts.ok} s="No bounces in 30 days, current" c="var(--ok)" /></Link>
-      <Tile l="Bank not connected" v={rows.length} s="Plaid isn't connected yet" />
+      <Tile l="Bank not connected" v={rows.filter((r) => !sb2[r.id]).length} s={`Plaid isn't connected yet${Object.keys(sb2).length ? ` · demo deals show sample data` : ''}`} />
     </div>
     {q.f && <p className="small" style={{ marginTop: 8 }}>Showing {LEVEL[q.f]?.[1]} only · <Link href={href()}>show all</Link></p>}
     <div className="card" style={{ marginTop: 12, overflowX: 'auto' }}>
@@ -41,10 +43,8 @@ export default async function BankMonitor({ searchParams }) {
           <td><span title={LEVEL[r.level][1]} style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 5, background: DOT[r.level] }} /></td>
           <td><Link href={`/admin/accounts/${r.id}`}><b>{r.dealId}</b></Link> {r.name}<div className="sub small">{bname[r.brand] || r.brand || ''}</div></td>
           <td>{r.product === 'mca' ? 'MCA' : 'Line of credit'}</td>
-          <td><span className="tag">Not connected</span></td>
-          <td className="num">{off}</td><td className="num">{off}</td>
-          <td className="num">{money(r.perWeek)}</td>
-          <td className="num">{off}</td>
+          {(() => { const b = sb2[r.id]; return b ? <><td><span className="tag warn" title="Sample data for the demo">Sample</span></td><td className="num" style={b.current < 0 ? { color: 'var(--bad)' } : {}}>{money(b.current)}</td><td className="num">{money(b.deposits30)}</td><td className="num">{money(r.perWeek)}</td><td className="num" style={b.share > 0.2 ? { color: 'var(--bad)', fontWeight: 600 } : {}}>{(b.share * 100).toFixed(1)}%</td></>
+            : <><td><span className="tag">Not connected</span></td><td className="num">{off}</td><td className="num">{off}</td><td className="num">{money(r.perWeek)}</td><td className="num">{off}</td></>; })()}
           <td className="num">{r.bounces ? <span className={`tag ${r.bounces >= 2 ? 'bad' : 'warn'}`}>{r.bounces}{r.nsf ? ` · ${r.nsf} NSF` : ''}</span> : '0'}</td>
           <td className="num">{r.pastDue > 0.004 ? <>{money(r.pastDue)}<div className="sub small">{r.dpd} days</div></> : '–'}</td>
           <td className="small">{r.why.length ? r.why.join(' · ') : <span className="sub">Nothing new</span>}{r.changes > 0 && <> · <Link href={`/admin/accounts/${r.id}#instructions`}>changes</Link></>}</td>
