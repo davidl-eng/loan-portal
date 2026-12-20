@@ -2,7 +2,7 @@ import PaydownFields from './paydown-fields';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { staffOnly } from '../../guard';
-import { loadOne } from '@/lib/data';
+import { loadOne, loadBrands } from '@/lib/data';
 import { T, DAYS, PER, freqOf, r2 } from '@/lib/engine.mjs';
 import { money, fdate, pct, todayNY } from '@/lib/fmt';
 import { factorFromRate } from '@/lib/rates';
@@ -25,7 +25,7 @@ const Fold = ({ title, sub, id, children }) => <details className="card fold" id
 export default async function Account({ params, searchParams }) {
   const { id } = await params; const q = await searchParams;
   const { sb, profile } = await staffOnly();
-  const r = await loadOne(sb, id);
+  const [r, brands] = await Promise.all([loadOne(sb, id), loadBrands(sb)]);
   if (!r) notFound();
   const { a, c, requests, offers } = r; const today = todayNY();
   const Hidden = () => <input type="hidden" name="account_id" value={a.id} />;
@@ -48,7 +48,7 @@ export default async function Account({ params, searchParams }) {
   return (<>
     <Link className="back" href={a.product === 'mca' ? '/admin?p=mca' : '/admin'}>{a.product === 'mca' ? '← MCA portfolio' : '← Portfolio'}</Link>
     <div className="row"><div>
-      <h1>{a.name} <span className="mono sub small">{a.dealId}</span></h1>
+      <h1>{a.name} <span className="mono sub small">{a.dealId}</span> <span className="tag b" style={{ verticalAlign: 'middle' }}>{brands.find((b) => b.code === a.brand)?.name || a.brand}</span></h1>
       <div className="sub">{a.mode === 'mca' ? 'MCA documents' : 'Loan documents'} · {[a.contact, a.email, a.phone && 'Business ' + a.phone, a.cell && 'Cell ' + a.cell].filter(Boolean).join(' · ') || 'No contact details'}</div>
       <div className="sub small">{freqOf(a) === 'daily' ? 'Payments every business day' : 'Payments every ' + DAYS[a.payDay]} · {a.evergreen ? 'Evergreen line' : a.expires ? 'Line expires ' + fdate(a.expires) : 'No expiration set'}</div>
     </div><span className="sp" />

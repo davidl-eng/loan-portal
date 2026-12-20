@@ -20,7 +20,6 @@ export default async function Portfolio({ searchParams }) {
     sb.from('requests').select('id,account_id,kind,method,amount,pay_date,req_date').eq('status', 'pending').order('created_at')]);
   const approvals = ['owner', 'accounting', 'underwriting'].includes(profile.role) ? (pf || 0) + (pc || 0) : 0;
   const bname = Object.fromEntries(brands.map((b) => [b.code, b.name]));
-  const used = brands.filter((b) => all.some((r) => r.a.brand === b.code));
   const term = String(q.s || '').trim().toLowerCase(), digits = term.replace(/\D/g, '');
   const hit = (a) => !term || [a.dealId, a.name, a.legalName, a.dba, a.contact, a.email, a.city, a.state].some((v) => String(v || '').toLowerCase().includes(term))
     || (digits.length >= 4 && [a.phone, a.cell].some((v) => String(v || '').replace(/\D/g, '').includes(digits)));
@@ -35,8 +34,6 @@ export default async function Portfolio({ searchParams }) {
     {(reqs || []).length > 0 && <div className="card" style={{ marginTop: 12, borderColor: '#9db4f0', background: '#e8eefc' }}><b>{reqs.length} customer request{reqs.length === 1 ? '' : 's'} waiting</b>
       <div className="small" style={{ marginTop: 4 }}>{reqs.map((x) => { const r = all.find((y) => y.a.id === x.account_id); return <div key={x.id}><Link href={`/admin/accounts/${x.account_id}`}>{r?.a.dealId} {r?.a.name}</Link>: {x.kind === 'payment' ? { wire: 'wire coming', ach_push: 'ACH coming', ach_debit: 'wants to be debited' }[x.method] : x.kind + ' request'} · {money(x.amount)}{x.pay_date ? ` on ${x.pay_date}` : ''}</div>; })}</div></div>}
     {approvals > 0 && <div className="card" style={{ marginTop: 12, borderColor: '#f5c26b', background: '#fef4e6' }}><b>{approvals} waiting for your approval</b> (float fees / broker chargebacks). <Link href="/admin/syndication?tab=approvals">Review</Link></div>}
-    {used.length > 1 && <div className="tabs" style={{ marginTop: 12 }}><Link className={!q.brand ? 'on' : ''} href={mca ? '/admin?p=mca' : '/admin'}>All brands</Link>
-      {used.map((b) => <Link key={b.code} className={q.brand === b.code ? 'on' : ''} href={`/admin?${mca ? 'p=mca&' : ''}brand=${b.code}`}>{b.name}</Link>)}</div>}
     <div className="grid g6" style={{ marginTop: 16 }}>
       {mca ? <><Kpi l="Total purchased" v={money(S((r) => r.c.drawn))} /><Kpi l="Purchase price outstanding" v={money(S((r) => r.c.outstanding))} />
         <Kpi l="Collected" v={money(S((r) => r.c.prinPaid + r.c.intPaid))} /><Kpi l="Outstanding RTR" v={money(S((r) => r.c.payoff))} /></>
