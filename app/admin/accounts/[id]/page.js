@@ -14,6 +14,7 @@ import BankCard from './bank';
 import SyndicationCard from './syndication';
 import Instructions from './instructions';
 import DealInfoDocs from './docs';
+import DealLetters from '../../letters/deal-letters';
 import Contracts from './contracts';
 import Returns from './returns';
 import OpenHash from '@/app/open-hash';
@@ -161,6 +162,7 @@ export default async function Account({ params, searchParams }) {
       {['owner', 'accounting'].includes(profile.role) && <Fold title="Bank account & voided check" id="bank-fold"><BankCard sb={sb} accountId={a.id} /></Fold>}
       <Fold title="Business & documents"><DealInfoDocs sb={sb} a={a} canDelete={['owner', 'accounting', 'underwriting'].includes(profile.role)} /></Fold>
       <Fold title="Contracts" id="contracts-fold" sub="generate, send to sign, signed copies"><Contracts sb={sb} a={a} role={profile.role} /></Fold>
+      <Fold title="Letters" id="letters-fold" sub="zero balance, early payoff, payoff"><DealLetters sb={sb} a={a} c={c} /></Fold>
       <Fold title="Broker & syndication"><SyndicationCard sb={sb} r={r} canEdit={['owner', 'accounting', 'underwriting'].includes(profile.role)} /></Fold>
 
       <Fold title="Terms"><div className="card"><h2>Terms</h2>

@@ -3,7 +3,8 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { staffOnly } from './guard';
 import { loadOne } from '@/lib/data';
-import { contractData, buildContract, sha256hex, KINDS } from '@/lib/contracts.mjs';
+import { contractData, buildContract, sha256hex, KINDS, BRAND_KINDS } from '@/lib/contracts.mjs';
+import { buildBrandContract, BRAND_FORMS } from '@/lib/brandcontracts.mjs';
 import { emailPeople } from '@/lib/notify';
 
 const CAN = ['owner', 'accounting', 'underwriting', 'servicing'];
@@ -39,6 +40,7 @@ export async function generateContract(fd) {
   const r = await loadOne(sb, id); if (!r) back(id, { err: 'Deal not found.' });
   const a = r.a, drawId = str(fd, 'draw_id', 60) || null;
   if (kind === 'loan_confirmation' && !drawId) back(id, { err: 'A loan confirmation is for one draw: choose the draw.' });
+  if (BRAND_KINDS.includes(kind) && !drawId) back(id, { err: 'A brand agreement is filled from one draw or advance: choose it.' });
   const signers = [1, 2].map((n) => ({ name: str(fd, `s${n}_name`, 100), title: str(fd, `s${n}_title`, 80), email: str(fd, `s${n}_email`, 120).toLowerCase() })).filter((s) => s.name);
   if (!signers.length) back(id, { err: 'Enter who signs (signer 1).' });
   if (signers.some((s) => s.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email))) back(id, { err: 'Check the signer email addresses.' });
@@ -57,15 +59,20 @@ export async function generateContract(fd) {
     .map((k) => [k, str(fd, 't_' + k, 160)]).filter(([, v]) => v));
   const D = contractData(a, { kind, drawId, date, signers, bank, terms, orgState: str(fd, 'org_state', 40) });
 
-  const { data: tpl, error: te } = await sb.storage.from('deal-docs').download(`templates/${kind === 'mca' ? 'mca' : 'loan'}.pdf`);
+  const brandForm = BRAND_KINDS.includes(kind);
+  const { data: tpl, error: te } = await sb.storage.from('deal-docs').download(brandForm ? BRAND_FORMS[kind].file : `templates/${kind === 'mca' ? 'mca' : 'loan'}.pdf`);
   if (te || !tpl) back(id, { err: 'Could not load the agreement template: ' + (te?.message || 'missing') });
-  let bytes;
-  try { bytes = await buildContract(new Uint8Array(await tpl.arrayBuffer()), D); } catch (e) { back(id, { err: 'Could not build the contract: ' + e.message }); }
+  let bytes, signMap = null, brandTitle = '';
+  try {
+    const raw = new Uint8Array(await tpl.arrayBuffer());
+    if (brandForm) ({ bytes, signMap, title: brandTitle } = await buildBrandContract(raw, kind, D));
+    else bytes = await buildContract(raw, D);
+  } catch (e) { back(id, { err: 'Could not build the contract: ' + e.message }); }
   const sha = await sha256hex(bytes), cid = crypto.randomUUID(), path = `contracts/${id}/${cid}.pdf`;
   const up = await sb.storage.from('deal-docs').upload(path, bytes, { contentType: 'application/pdf' });
   if (up.error) back(id, { err: 'Could not save the contract: ' + up.error.message });
-  const title = kind === 'loan_confirmation' ? `Loan Confirmation ${D.loan?.number || ''}` : kind === 'mca' ? 'Master Purchase Agreement (MCA)' : 'Master Business Line of Credit and Security Agreement';
-  const { error } = await sb.from('contracts').insert({ id: cid, account_id: id, draw_id: drawId, kind, title, file_path: path, sha256: sha, signers, created_by: profile.email });
+  const title = brandForm ? `${kind[0].toUpperCase() + kind.slice(1)} ${brandTitle}` : kind === 'loan_confirmation' ? `Loan Confirmation ${D.loan?.number || ''}` : kind === 'mca' ? 'Master Purchase Agreement (MCA)' : 'Master Business Line of Credit and Security Agreement';
+  const { error } = await sb.from('contracts').insert({ id: cid, account_id: id, draw_id: drawId, kind, title, file_path: path, sha256: sha, signers, sign_map: signMap, created_by: profile.email });
   if (error) { await sb.storage.from('deal-docs').remove([path]); back(id, { err: error.message }); }
   revalidatePath(`/admin/accounts/${id}`);
   back(id, { ok: `Draft created: ${title}. Open it to check, then click Send to client.${numbersNote}` });
@@ -79,9 +86,12 @@ export async function sendContract(fd) {
   const { error } = await sb.from('contracts').update({ status: 'sent', sent_at: new Date().toISOString() }).eq('id', cid);
   if (error) back(id, { err: error.message });
   const { data: logins } = await sb.from('profiles').select('email').eq('role', 'customer').eq('account_id', id);
+  const { data: acct } = await sb.from('accounts').select('brand').eq('id', id).maybeSingle();
+  const { data: br } = acct?.brand ? await sb.from('brands').select('name').eq('code', acct.brand).maybeSingle() : { data: null };
+  const from = br?.name || 'Trueline Capital';
   const site = process.env.NEXT_PUBLIC_SITE_URL || 'https://portal.trueline.capital';
   const to = [...(c.signers || []).map((s) => s.email), ...(logins || []).map((p) => p.email)];
-  const m = await emailPeople(to, `Please sign: ${c.title}`, ['Hello,', `Your ${c.title} from Trueline Capital is ready to review and sign.`, 'Sign in to the portal, open Documents to sign, read the agreement, then type your name to sign it.'], `${site}/portal#sign`, 'Review and sign');
+  const m = await emailPeople(to, `Please sign: ${c.title}`, ['Hello,', `Your ${c.title} from ${from} is ready to review and sign.`, 'Sign in to the portal, open Documents to sign, read the agreement, then type your name to sign it.'], `${site}/portal#sign`, 'Review and sign');
   revalidatePath(`/admin/accounts/${id}`);
   back(id, { ok: `Sent. The client sees it in their portal under Documents to sign.${m.sent ? ` Emailed ${m.n} ${m.n === 1 ? 'person' : 'people'}.` : ` No email went out (${m.why}).`}${(logins || []).length ? '' : ' This deal has no customer login yet: invite one on the People page.'}` });
 }

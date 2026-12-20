@@ -102,7 +102,7 @@ export async function signContract(fd) {
   if (de || !file) fail('Could not open the contract. Please try again.');
   const sigs = [...(c.signatures || []), sig].sort((x, y) => x.slot - y.slot);
   const { data: acc } = await admin.from('accounts').select('deal_id').eq('id', c.account_id).single();
-  const bytes = await stampSignatures(new Uint8Array(await file.arrayBuffer()), c.kind, sigs, { title: c.title, dealId: acc?.deal_id || '', id: c.id, sha256: c.sha256, sentAt: c.sent_at });
+  const bytes = await stampSignatures(new Uint8Array(await file.arrayBuffer()), c.kind, sigs, { title: c.title, dealId: acc?.deal_id || '', id: c.id, sha256: c.sha256, sentAt: c.sent_at, signMap: c.sign_map || null });
   const complete = sigs.length >= (c.signers || []).length;
   const path = `contracts/${c.account_id}/${c.id}-signed-${sigs.length}.pdf`;
   const up = await admin.storage.from('deal-docs').upload(path, bytes, { contentType: 'application/pdf', upsert: true });

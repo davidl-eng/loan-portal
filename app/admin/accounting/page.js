@@ -1,3 +1,4 @@
+import LetterForm from '../letters/letter-form';
 import ProductFilter, { productOf, onlyProduct } from '../product-filter';
 import Link from 'next/link';
 import { MorningReports } from './morning';
@@ -6,7 +7,7 @@ import { Commissions } from './commissions';
 import { BankAccountImport } from './banks';
 import { redirect } from 'next/navigation';
 import { staffOnly } from '../guard';
-import { loadAll } from '@/lib/data';
+import { loadAll, loadBrands } from '@/lib/data';
 import { compute } from '@/lib/engine.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
 import DealChanges from '../deal-changes';
@@ -17,7 +18,7 @@ import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch, AllDebi
 import { ConfirmButton } from '@/app/inputs';
 
 export const dynamic = 'force-dynamic';
-const TABS = [['sheet', 'Daily ACH file'], ['morning', 'Morning bank reports'], ['banks', 'Bank accounts'], ['daily', 'Daily cash report'], ['changes', 'Deal changes'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['payouts', 'Syndication payouts'], ['commissions', 'Broker commissions'], ['journal', 'Journal'], ['settings', 'ACH settings']];
+const TABS = [['sheet', 'Daily ACH file'], ['morning', 'Morning bank reports'], ['banks', 'Bank accounts'], ['daily', 'Daily cash report'], ['changes', 'Deal changes'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['payouts', 'Syndication payouts'], ['commissions', 'Broker commissions'], ['journal', 'Journal'], ['letters', 'Letters'], ['settings', 'ACH settings']];
 const Kpi = ({ l, v, s }) => <div className="card kpi"><div className="l">{l}</div><div className="v">{v}</div>{s && <div className="s">{s}</div>}</div>;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -43,6 +44,7 @@ export default async function Accounting({ searchParams }) {
   if (tab === 'morning') body = <MorningReports portalDeals={all.map(({ a }) => ({ id: a.id, dealId: a.dealId, name: a.name, nsfFee: a.nsfFee, payments: a.payments }))} />;
   if (tab === 'banks') body = await Banks({ sb, list });
   if (tab === 'payouts') body = await WeeklyPayouts({ sb, list: all, q, today: todayNY() });
+  if (tab === 'letters') body = <div className="card"><h2>Letters</h2><p className="sub">Zero balance letters, early payoff addendums and payoff letters on any brand's letterhead, including deals that aren't in the portal. Type the details, then Create letter. For a portal deal, use the Letters section on the deal page: it fills in the figures and files the letter under the deal.</p><LetterForm brands={(await loadBrands(sb)).filter((b) => b.active !== false)} /></div>;
   if (tab === 'changes') body = await DealChanges({ sb, list, userId: profile.id, mine: q.who === 'mine', base: `/admin/accounting?tab=changes${P ? `&p=${P}` : ''}`, q, canAdd: true });
   if (tab === 'commissions') body = await Commissions({ sb, list, q, today: todayNY(), canPay: true });
   return (<>

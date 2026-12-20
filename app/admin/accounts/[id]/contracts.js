@@ -15,7 +15,7 @@ export default async function Contracts({ sb, a, role }) {
   const urls = paths.length ? (await sb.storage.from('deal-docs').createSignedUrls(paths, 900)).data || [] : [];
   const url = Object.fromEntries(urls.map((u) => [u.path, u.signedUrl]));
   const o1 = a.owners?.[0] || {}, o2 = a.owners?.[1] || {};
-  const mca = kindFor(a) === 'mca', word = mca ? 'Advance' : 'Draw';
+  const mca = a.mode === 'mca' || a.product === 'mca', word = mca ? 'Advance' : 'Draw';
   const ents = (a.crossEntities || []).map((e) => (typeof e === 'string' ? { name: e } : e));
   return (<div className="card" id="contracts"><h2>Contracts</h2>
     <h3 style={{ marginTop: 6 }}>Cross-collateral entities (entity guarantors)</h3>

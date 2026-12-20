@@ -3,7 +3,7 @@ import { DocUpload } from './docs-client';
 import { deleteDealDoc } from '../../actions';
 import { ConfirmButton } from '@/app/inputs';
 
-const KINDS = { application: 'Application', agreement: 'Signed agreement', bank_statement: 'Bank statement', id: 'ID', voided_check: 'Voided check', background: 'Background report', other: 'Other' };
+const KINDS = { application: 'Application', agreement: 'Signed agreement', bank_statement: 'Bank statement', id: 'ID', voided_check: 'Voided check', background: 'Background report', letter: 'Letter', other: 'Other' };
 
 // Business details from the application, and the deal's documents.
 export default async function DealInfoDocs({ sb, a, canDelete }) {
