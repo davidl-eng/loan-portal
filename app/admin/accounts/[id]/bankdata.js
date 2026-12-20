@@ -37,15 +37,15 @@ export default function BankData({ a, c, today, demo, bankLabel }) {
       <Tile l="Negative days, 30" v={b.negDays30} bad={b.negDays30 > 0} />
       <Tile l="Returned items, 90 days" v={b.nsf90} bad={b.nsf90 > 0} />
     </div>
-    <div className="card" style={{ marginTop: 10 }}><h3 style={{ margin: '0 0 6px' }}>Daily ending balance, last 90 days</h3><BalanceChart series={b.series} /><div className="sub small">Red dots: days below zero. Hover the chart for any day's balance.</div></div>
+    <details className="card fold" style={{ marginTop: 10 }} open><summary><b>Daily ending balance</b><span className="sub small"> · last 90 days</span></summary><BalanceChart series={b.series} /><div className="sub small">Red dots: days below zero. Hover the chart for any day's balance.</div></details>
     <BankTransactions tx={b.all} bank={b.bank} />
     <div style={{ marginTop: 10 }}>
-      <div className="card" style={{ overflowX: 'auto' }}><h3 style={{ margin: '0 0 6px' }}>By month</h3>
+      <details className="card fold" style={{ overflowX: 'auto' }}><summary><b>By month</b><span className="sub small"> · deposits, balances, returns, our debits</span></summary>
         <table className="tight"><thead><tr><th>Month</th><th className="num">Deposits</th><th className="num">#</th><th className="num">Avg balance</th><th className="num">Ending</th><th className="num">Neg days</th><th className="num">Returns</th><th className="num">Our debits</th></tr></thead>
-          <tbody>{b.months.map((m) => <tr key={m.month}><td>{new Date(m.month + '-15T12:00:00Z').toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })}{m.partial && <span className="sub small"> (part)</span>}</td><td className="num">{money(m.deposits)}</td><td className="num">{m.count}</td><td className="num">{money(m.avgBal)}</td><td className="num">{money(m.endBal)}</td><td className="num">{m.negDays || '–'}</td><td className="num">{m.nsf || '–'}</td><td className="num">{money(m.ours)}</td></tr>)}</tbody></table></div>
-      <div className="card" style={{ marginTop: 10 }}><h3 style={{ margin: '0 0 6px' }}>Other lenders' debits found</h3>
+          <tbody>{b.months.map((m) => <tr key={m.month}><td>{new Date(m.month + '-15T12:00:00Z').toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })}{m.partial && <span className="sub small"> (part)</span>}</td><td className="num">{money(m.deposits)}</td><td className="num">{m.count}</td><td className="num">{money(m.avgBal)}</td><td className="num">{money(m.endBal)}</td><td className="num">{m.negDays || '–'}</td><td className="num">{m.nsf || '–'}</td><td className="num">{money(m.ours)}</td></tr>)}</tbody></table></details>
+      <details className="card fold" style={{ marginTop: 10 }}><summary><b>Other lenders' debits found</b><span className="sub small"> · {b.others.length ? `${b.others.length} found` : 'none'}</span></summary>
         {b.others.length ? <table className="tight"><thead><tr><th>Lender (as on the statement)</th><th className="num">Amount</th><th>How often</th><th>Since</th></tr></thead><tbody>{b.others.map((o) => <tr key={o.name}><td>{o.name}</td><td className="num">{money(o.amount)}</td><td>{o.freq}</td><td>{fdate(o.first)}</td></tr>)}</tbody></table> : <p className="sub">None found in 90 days.</p>}
-      </div>
+      </details>
     </div>
   </div>);
 }

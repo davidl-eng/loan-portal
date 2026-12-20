@@ -13,9 +13,9 @@ export default function BankTransactions({ tx, bank }) {
   const shown = list.slice(0, n);
   const tin = list.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0), tout = list.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0);
   let last = '';
-  return (<div className="card" style={{ marginTop: 10 }}>
-    <div className="row" style={{ gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-      <h3 style={{ margin: 0 }}>Transactions</h3><span className="sub small">{bank} · last 90 days · {tx.length} transactions</span><span className="sp" />
+  return (<details className="card fold" style={{ marginTop: 10 }}><summary><b>Transactions</b><span className="sub small"> · {bank} · last 90 days · {tx.length} transactions</span></summary>
+    <div className="row" style={{ gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 10 }}>
+      <span className="sp" />
       <input placeholder="Search description or amount" value={q} onChange={(e) => { setQ(e.target.value); setN(60); }} style={{ width: 220 }} />
     </div>
     <div className="tabs" style={{ marginTop: 8 }}>{FILTERS.map(([k, l]) => <a key={k} href="#" className={f === k ? 'on' : ''} onClick={(e) => { e.preventDefault(); setF(k); setN(60); }}>{l}</a>)}</div>
@@ -30,5 +30,5 @@ export default function BankTransactions({ tx, bank }) {
           <td className="num" style={t.bal < 0 ? { color: 'var(--bad)' } : {}}>{money(t.bal)}</td></tr>]; })}</tbody></table></div>
     {!list.length && <p className="sub">No transactions match.</p>}
     {list.length > n && <button type="button" className="btn" style={{ marginTop: 8 }} onClick={() => setN(n + 100)}>Show more ({list.length - n} left)</button>}
-  </div>);
+  </details>);
 }
