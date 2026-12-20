@@ -94,7 +94,7 @@ export default async function Account({ params, searchParams }) {
           <td><form action={undoRequest}><Hidden /><input type="hidden" name="request_id" value={x.id} /><ConfirmButton className="btn s" message={'Undo this? The request goes back to waiting' + (x.payment_id ? ' and the queued debit is removed.' : '.')}>Undo</ConfirmButton></form></td></tr>)}</tbody></table></details>}</div>}
 
     <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'draw')}s</h2><DrawTable a={a} c={c} staff actions={drawActions} /></div>
-    <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'payments')}</h2><PaymentTable a={a} c={c} staff actions={payActions} />
+    <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'payments')}</h2><PaymentTable a={a} c={c} staff actions={payActions} feeActions={(f) => <form action={deleteFee}><Hidden /><input type="hidden" name="fee_id" value={f.id} /><ConfirmButton className="btn s d" message="Delete this fee?">Delete</ConfirmButton></form>} />
       {c.payoff > 0.004 && <details className="fold" style={{ marginTop: 10 }}><summary className="small"><b>Paydown calculator</b> <span className="sub">· what an extra {T(a, 'payment').toLowerCase()} would do (what the customer sees)</span></summary>
         <div style={{ marginTop: 10 }}><PaydownCalc a={a} asOf={today} /></div></details>}</div>
     <details className="card fold" id="instructions" open={!!q.bounce || (a.changes || []).length > 0} style={{ marginTop: 12 }}><summary><b>Debit instructions</b><span className="sub small"> · {(a.changes || []).length ? `${a.changes.length} active` : 'skip, change or add a debit'}</span></summary>
@@ -151,7 +151,14 @@ export default async function Account({ params, searchParams }) {
         <button className="btn p" style={{ marginTop: 14 }}>Record payment</button>
       </form></Fold>
 
-      <Fold title="Fees" sub={a.fees.length ? `${a.fees.length} on the account · ${money(c.feesDue)} unpaid` : 'none yet'}><form action={addFee} className="card"><Hidden /><h2>Add fee</h2>
+      {a.product === 'mca' ? <Fold title="Add a fee" sub="fees show in the remittance list"><form action={addFee} className="card"><Hidden /><h2>Add fee</h2>
+        <div className="f2">
+          <div><label>Amount</label><Money name="amount" required /></div>
+          <div><label>Date</label><input name="date" type="date" defaultValue={today} required /></div>
+        </div>
+        <label>Description</label><input name="desc" required />
+        <button className="btn" style={{ marginTop: 14 }}>Add fee</button>
+      </form></Fold> : <><Fold title="Fees" sub={a.fees.length ? `${a.fees.length} on the account · ${money(c.feesDue)} unpaid` : 'none yet'}><form action={addFee} className="card"><Hidden /><h2>Add fee</h2>
         <div className="f2">
           <div><label>Amount</label><Money name="amount" required /></div>
           <div><label>Date</label><input name="date" type="date" defaultValue={today} required /></div>
@@ -160,7 +167,7 @@ export default async function Account({ params, searchParams }) {
         <button className="btn" style={{ marginTop: 14 }}>Add fee</button>
       </form>
       {a.fees.length > 0 && <div className="card"><h2>Fees</h2><table className="tight" style={{ marginTop: 12 }}><tbody>{a.fees.map((f) => <tr key={f.id}><td>{fdate(f.date)}</td><td>{f.desc}</td><td className="num">{money(f.amount)}</td>
-          <td><form action={deleteFee}><Hidden /><input type="hidden" name="fee_id" value={f.id} /><ConfirmButton className="btn s d" message="Delete this fee?">Delete</ConfirmButton></form></td></tr>)}</tbody></table></div>}</Fold>
+          <td><form action={deleteFee}><Hidden /><input type="hidden" name="fee_id" value={f.id} /><ConfirmButton className="btn s d" message="Delete this fee?">Delete</ConfirmButton></form></td></tr>)}</tbody></table></div>}</Fold></>}
 
       {['owner', 'accounting'].includes(profile.role) && <Fold title="Bank account & voided check" id="bank-fold"><BankCard sb={sb} accountId={a.id} /></Fold>}
       <Fold title="Business & documents"><DealInfoDocs sb={sb} a={a} canDelete={['owner', 'accounting', 'underwriting'].includes(profile.role)} /></Fold>

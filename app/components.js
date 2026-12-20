@@ -48,17 +48,29 @@ export function split(c, pid) {
   return { prin: S('prin'), int: S('int'), fee: S('fee'), credit: S('credit') };
 }
 
-export function PaymentTable({ a, c, staff, actions }) {
-  if (!a.payments.length) return <div className="empty">No {T(a, 'payments').toLowerCase()} yet.</div>;
+export function PaymentTable({ a, c, staff, actions, feeActions }) {
+  if (!a.payments.length && !(a.product === 'mca' && c.fees.length)) return <div className="empty">No {T(a, 'payments').toLowerCase()} yet.</div>;
   const rows = [...a.payments].filter((p) => staff || p.status !== 'reversed').sort((x, y) => (x.date < y.date ? 1 : -1));
   const off = (p) => p.status === 'returned' || p.status === 'reversed';
   const M = a.product === 'mca';
+  // MCA: fees sit in the remittance list. A bounce fee goes right under the bounced remittance; a fee collected by a remittance shows under it.
+  const feeOf = Object.fromEntries(c.fees.map((f) => [f.id, f]));
+  const feeLeft = (f) => Math.max(0, f.amount - f.paid - (f.pend || 0));
+  const feeTag = (f) => f.paid >= f.amount - 0.004 ? <span className="tag ok">Fee paid</span> : feeLeft(f) <= 0.004 ? <span className="tag">Fee being collected (pending)</span> : <span className="tag warn">Fee unpaid {money(feeLeft(f))}</span>;
+  const loose = M ? c.fees.filter((f) => !String(f.id).startsWith('nsf')) : [];
+  const allRows = M ? [...rows.map((p) => ({ p, date: p.date })), ...loose.map((f) => ({ f, date: f.date }))].sort((x, y) => (x.date < y.date ? 1 : -1)) : rows.map((p) => ({ p }));
+  const sub = { fontSize: 12, color: 'var(--mute)' };
+  const cols = 4 + (staff ? 2 : 0);
   return (
     <div style={{ overflowX: 'auto' }}><table className="tight"><thead><tr>
       <th>Date</th><th>Type</th><th className="num">Amount</th>{!M && <><th className="num">{T(a, 'principal')}</th><th className="num">{T(a, 'finance')}</th></>}
       {!M && <><th className="num">Fees</th><th>Applied to</th></>}<th>Status</th>{staff && <th>Reference</th>}{staff && <th />}
     </tr></thead><tbody>
-      {rows.map((p) => { const s = split(c, p.id); return (
+      {allRows.map(({ p, f }) => { if (f) return (
+        <tr key={f.id} style={sub}><td>{fdate(f.date)}</td><td>Fee · {f.desc}</td><td className="num">{money(f.amount)}</td>
+          <td>{feeTag(f)}</td>{staff && <td />}{staff && <td className="nw">{feeActions?.(f)}</td>}</tr>);
+        const s = split(c, p.id); const nsf = M && p.status === 'returned' ? feeOf['nsf' + p.id] : null; const feePaid = M && !off(p) ? s.fee : 0;
+        return [(
         <tr key={p.id} style={p.status === 'reversed' ? { opacity: 0.55, textDecoration: 'line-through' } : undefined}>
           <td>{fdate(p.date)}</td><td>{p.method === 'Discount' ? 'Discount credit (no cash)' : `${p.kind === 'paydown' ? T(a, 'paydown') : T(a, 'payment')} · ${p.method}`}</td><td className="num">{money(p.amount)}</td>
           {!M && <><td className="num">{off(p) ? '—' : money(s.prin)}</td><td className="num">{off(p) ? '—' : money(s.int)}</td></>}
@@ -67,7 +79,10 @@ export function PaymentTable({ a, c, staff, actions }) {
             {p.status === 'reversed' && staff && <div className="small sub">on {fdate(p.reversedOn)}{p.reversedReason ? ` · ${p.reversedReason}` : ''}</div>}
             {p.corrects && staff && <div className="small sub">correction, posted {fdate(p.postedOn)}</div>}</td>
           {staff && <td className="small">{p.ref || p.trace || ''}</td>}{staff && <td className="nw">{actions?.(p)}</td>}
-        </tr>); })}
+        </tr>),
+        nsf && <tr key={p.id + 'f'} style={sub}><td /><td>↳ Fee · {nsf.desc}</td><td className="num">{money(nsf.amount)}</td>
+          <td colSpan={cols - 3}>{feeTag(nsf)}</td></tr>,
+        ...(feePaid > 0.004 ? (c.alloc[p.id] || []).filter((x) => x.k === 'fee').map((x, i) => <tr key={p.id + 'p' + i} style={sub}><td /><td>↳ Fee taken from this remittance · {x.label}</td><td className="num">{money(x.amt)}</td><td colSpan={cols - 3}>Fee{p.status === 'pending' ? ' (pending)' : ''}</td></tr>) : [])]; })}
     </tbody>{(() => { const ok = rows.filter((p) => !off(p) && p.method !== 'Discount'), sp = ok.map((p) => split(c, p.id)), sum = (f) => sp.reduce((t, x) => t + f(x), 0), ret = rows.length - ok.length;
       return <tfoot><tr style={{ fontWeight: 600, borderTop: '2px solid var(--line)' }}><td>Total</td><td className="small sub">{ok.length} {ok.length === 1 ? 'payment' : 'payments'}{ret ? `, ${ret} returned or reversed not counted` : ''}</td>
         <td className="num">{money(ok.reduce((t, p) => t + p.amount, 0))}</td>{!M && <><td className="num">{money(sum((x) => x.prin))}</td><td className="num">{money(sum((x) => x.int))}</td></>}
