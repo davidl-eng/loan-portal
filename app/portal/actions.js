@@ -2,6 +2,9 @@
 import { redirect } from 'next/navigation';
 import { whoami } from '@/lib/supabase/server';
 import { notifyStaff } from '@/lib/notify';
+import { headers } from 'next/headers';
+import { supabaseAdmin } from '@/lib/supabase/admin';
+import { stampSignatures, sha256hex } from '@/lib/contracts.mjs';
 
 async function tellStaff(sb, profile, subject, lines) {
   const { data: a } = await sb.from('accounts').select('name,deal_id').eq('id', profile.account_id).single();
@@ -71,4 +74,43 @@ export async function acceptOffer(fd) {
   const m = (x) => '$' + Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   await tellStaff(sb, profile, `Paydown offer confirmed: ${m(o.cash_amount)}`, [`Confirmed the paydown offer: pays ${m(o.cash_amount)}${o.pay_by ? ` by ${o.pay_by}` : ''}${Number(o.discount) > 0 ? `, discount ${m(o.discount)}` : ''}.`, `Paying by: ${METHOD[how].replace(/^asked us to /, '')}`]);
   redirect('/portal?' + new URLSearchParams({ ok: 'Thanks, your paydown is confirmed. We will apply the discount once your payment arrives.' }));
+}
+
+// The client signs a contract sent to them: typed name + consent. Recorded with time, IP and browser; the signed PDF
+// (signatures stamped on, plus a signing record page) is saved on the deal.
+export async function signContract(fd) {
+  const { sb, profile, user } = await whoami();
+  if (profile?.role !== 'customer' || !profile.account_id) redirect('/');
+  const fail = (m) => redirect('/portal?' + new URLSearchParams({ err: m }) + '#sign');
+  const cid = String(fd.get('contract_id') || ''), typed = String(fd.get('typed') || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (fd.get('consent') !== 'yes') fail('Tick the box to agree to sign electronically.');
+  // the database only shows this login contracts sent to its own deal
+  const { data: c } = await sb.from('contracts').select('*').eq('id', cid).maybeSingle();
+  if (!c || !['sent', 'partly_signed'].includes(c.status)) fail('That contract is no longer waiting for a signature.');
+  const me = String(profile.email || user.email || '').toLowerCase();
+  const done = new Set((c.signatures || []).map((s) => s.slot));
+  const open = (c.signers || []).map((s, i) => ({ ...s, slot: i })).filter((s) => !done.has(s.slot));
+  const slot = open.find((s) => s.email && s.email.toLowerCase() === me) || open.find((s) => !s.email);
+  if (!slot) fail(`This contract is set to be signed by ${open.map((s) => s.name).join(' and ') || 'someone else'}. Sign in with that person’s login.`);
+  const norm = (s) => s.toLowerCase().replace(/[^a-z]/g, '');
+  if (!typed || norm(typed) !== norm(slot.name)) fail(`Type your full name exactly as shown: ${slot.name}`);
+  const admin = supabaseAdmin(); if (!admin) fail('Signing is not set up yet. Please contact us.');
+  const h = await headers();
+  const sig = { slot: slot.slot, name: slot.name, title: slot.title || '', email: me, typed, at: new Date().toISOString(),
+    ip: (h.get('x-forwarded-for') || '').split(',')[0].trim() || h.get('x-real-ip') || '', ua: (h.get('user-agent') || '').slice(0, 300), user_id: user.id };
+  const { data: file, error: de } = await admin.storage.from('deal-docs').download(c.file_path);
+  if (de || !file) fail('Could not open the contract. Please try again.');
+  const sigs = [...(c.signatures || []), sig].sort((x, y) => x.slot - y.slot);
+  const { data: acc } = await admin.from('accounts').select('deal_id').eq('id', c.account_id).single();
+  const bytes = await stampSignatures(new Uint8Array(await file.arrayBuffer()), c.kind, sigs, { title: c.title, dealId: acc?.deal_id || '', id: c.id, sha256: c.sha256, sentAt: c.sent_at });
+  const complete = sigs.length >= (c.signers || []).length;
+  const path = `contracts/${c.account_id}/${c.id}-signed-${sigs.length}.pdf`;
+  const up = await admin.storage.from('deal-docs').upload(path, bytes, { contentType: 'application/pdf', upsert: true });
+  if (up.error) fail('Could not save your signature. Please try again.');
+  const { error } = await admin.from('contracts').update({ signatures: sigs, signed_path: path, signed_sha256: await sha256hex(bytes), status: complete ? 'signed' : 'partly_signed', ...(complete ? { signed_at: sig.at } : {}) })
+    .eq('id', c.id).in('status', ['sent', 'partly_signed']);
+  if (error) fail(error.message);
+  if (complete) await admin.from('account_docs').insert({ account_id: c.account_id, kind: 'agreement', file_path: path, file_name: `${c.title} (signed).pdf`.slice(0, 120), uploaded_by: 'Signed in portal' });
+  await tellStaff(sb, profile, `${complete ? 'Contract signed' : 'Contract partly signed'}: ${c.title}`, [`${slot.name} signed the ${c.title}.`, complete ? 'All signers have signed. The signed copy is saved under Documents on the deal.' : `Still waiting for: ${open.filter((s) => s.slot !== slot.slot).map((s) => s.name).join(', ')}.`]);
+  redirect('/portal?' + new URLSearchParams({ ok: complete ? 'Thank you, the agreement is signed. You can download your signed copy below.' : 'Thank you, your signature is recorded. We are waiting for the other signer.' }) + '#sign');
 }
