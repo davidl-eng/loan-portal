@@ -60,7 +60,7 @@ export default async function Portfolio({ searchParams }) {
           <td className="num">{money(a.limit)}</td><td className="num">{money(c.outstanding)}</td><td className="num">{money(c.available)}</td>
           <td className="num">{money(c.payoff)}</td></>}<td className="num">{money(c.weeklyNow)}<span className="sub small">{freqOf(a) === 'daily' ? '/day' : '/wk'}</span></td>
           <td className="num">{c.pastDue > 0.004 ? <span className="tag bad">{money(c.pastDue)}</span> : '—'}</td>
-          <td><span className={'tag ' + (a.status === 'active' ? 'ok' : 'warn')}>{a.status}</span></td>
+          <td><span className={'tag ' + (a.status === 'active' ? 'ok' : 'warn')}>{a.status}</span>{/^TEST-/.test(a.dealId || '') && <span className="tag warn" title="Loaded from MCA Suite to check the math; never debited">Test</span>}</td>
         </tr>)}
       </tbody></table>}
     </div>
