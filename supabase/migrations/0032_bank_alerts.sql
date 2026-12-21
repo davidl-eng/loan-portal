@@ -25,3 +25,6 @@ alter table public.bank_alert_reviews enable row level security;
 create policy bank_alert_reviews_read on public.bank_alert_reviews for select using (public.has_role('owner','accounting','underwriting','servicing'));
 create policy bank_alert_reviews_add on public.bank_alert_reviews for insert with check (public.has_role('owner','accounting','underwriting','servicing') and created_by = auth.uid());
 create trigger bank_alert_reviews_audit after insert or update or delete on public.bank_alert_reviews for each row execute function public.audit_trigger();
+
+-- Staff limited to a product or brand only see reviews for their deals (same rule as payments, draws, …).
+create policy scope_rs on public.bank_alert_reviews as restrictive for all using (public.staff_sees(account_id)) with check (public.staff_sees(account_id));
