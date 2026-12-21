@@ -146,7 +146,7 @@ export default async function Account({ params, searchParams }) {
           <div><label>Method</label><select name="method"><option>ACH</option><option>Wire</option><option>Check</option><option>Other</option></select></div>
           <div><label>Type</label><select name="kind"><option value="regular">Scheduled {a.product === 'mca' ? 'remittance' : 'payment'}</option><option value="paydown">Paydown (extra)</option></select></div>
           <div><label>Reference</label><input name="ref" placeholder="Check #, trace #" /></div>
-          <PaydownFields a={a} target={null} effect={null} />
+          <PaydownFields a={a} c={c} target={null} effect={null} />
         </div>
         <button className="btn p" style={{ marginTop: 14 }}>Record payment</button>
       </form></Fold>

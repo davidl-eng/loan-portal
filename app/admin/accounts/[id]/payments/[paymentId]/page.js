@@ -42,7 +42,7 @@ export default async function EditPayment({ params, searchParams }) {
         <div><label>Return code (if returned)</label><input name="ret_code" maxLength={3} placeholder="R01" defaultValue={p.retCode || ''} /></div>
         <div><label>Return date</label><input name="ret_date" type="date" defaultValue={p.retDate || ''} /></div>
         <div><label>Type</label><select name="kind" defaultValue={p.kind}><option value="regular">Scheduled {r.a.product === 'mca' ? 'remittance' : 'payment'}</option><option value="paydown">Paydown (extra)</option></select></div>
-        <PaydownFields a={r.a} target={p.target} effect={p.effect} />
+        <PaydownFields a={r.a} c={r.c} target={p.target} effect={p.effect} />
         <div><label>Reference</label><input name="ref" defaultValue={p.ref || ''} /></div>
         <div><label>Trace number</label><input name="trace" defaultValue={p.trace || ''} /></div>
       </div>

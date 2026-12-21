@@ -114,6 +114,13 @@ export async function markDisbursed(fd) {
   back(id, { ok: 'Draw marked as funded' });
 }
 
+// Ticked draws win (one id, or ids joined by commas); otherwise a paydown uses the drop-down and a scheduled payment follows the schedule.
+const pickTarget = (fd, kind) => {
+  const ids = [...new Set(fd.getAll('draws').map(String).filter((x) => /^[0-9a-f-]{36}$/.test(x)))];
+  if (ids.length) return ids.join(',');
+  return kind === 'paydown' ? fd.get('target') || null : null;
+};
+
 export async function addPayment(fd) {
   const { sb } = await staffOnly();
   const id = fd.get('account_id');
@@ -123,7 +130,7 @@ export async function addPayment(fd) {
   const status = ['pending', 'cleared'].includes(fd.get('status')) ? fd.get('status') : 'pending';
   const { error } = await sb.from('payments').insert({
     account_id: id, pay_date: date, amount, status, kind, method: fd.get('method') || 'ACH',
-    target: kind === 'paydown' ? fd.get('target') || null : null, effect: kind === 'paydown' ? fd.get('effect') || null : null,
+    target: pickTarget(fd, kind), effect: kind === 'paydown' ? fd.get('effect') || null : null,
     ref: fd.get('ref') || null, clear_date: status === 'cleared' ? date : null,
   });
   if (error) back(id, { err: error.message });
@@ -221,7 +228,7 @@ export async function updatePayment(fd) {
   const status = ['pending', 'cleared', 'returned'].includes(fd.get('status')) ? fd.get('status') : 'pending';
   const kind = fd.get('kind') === 'paydown' ? 'paydown' : 'regular';
   const row = { pay_date: fd.get('date'), amount: n(fd.get('amount')), status, kind, method: fd.get('method') || 'ACH',
-    target: kind === 'paydown' ? fd.get('target') || null : null, effect: kind === 'paydown' ? fd.get('effect') || null : null,
+    target: pickTarget(fd, kind), effect: kind === 'paydown' ? fd.get('effect') || null : null,
     ref: fd.get('ref') || null, trace: fd.get('trace') || null, note: fd.get('note') || null,
     clear_date: status === 'cleared' ? fd.get('clear_date') || fd.get('date') : null,
     ret_code: status === 'returned' ? (fd.get('ret_code') || 'R01').toUpperCase().slice(0, 3) : null,

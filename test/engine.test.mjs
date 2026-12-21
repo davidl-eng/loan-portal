@@ -77,3 +77,17 @@ test('cash paydown plus discount on the same day pays a draw off in full, whiche
     assert.ok(c.perDraw.d1.rtrAt('2026-12-09') < 0.02, `left ${c.perDraw.d1.rtrAt('2026-12-09')}`);
   }
 });
+
+test('a payment or paydown can name several draws', async () => {
+  const { compute } = await import('../lib/engine.mjs');
+  const base = { limit: 300000, payDay: 1, payFreq: 'weekly', fees: [], drawFeePct: 0, origPct: 0, nsfFee: 0, mode: 'loan',
+    draws: [{ id: 'd1', date: '2026-01-05', amount: 10000, rate: 0.5, term: 20, feePct: 0 }, { id: 'd2', date: '2026-01-05', amount: 20000, rate: 0.5, term: 20, feePct: 0 }, { id: 'd3', date: '2026-01-05', amount: 30000, rate: 0.5, term: 20, feePct: 0 }] };
+  const a = { ...base, payments: [{ id: 'p', date: '2026-01-07', amount: 5000, status: 'cleared', kind: 'paydown', target: 'd2,d3', effect: 'reamortize', method: 'ACH' }] };
+  const c = compute(a, '2026-01-08');
+  const by = (id) => c.alloc.p.filter((x) => x.drawId === id).reduce((s, x) => s + x.amt, 0);
+  assert.equal(Math.round(by('d1') * 100), 0);
+  assert.ok(Math.abs(by('d2') + by('d3') - 5000) < 0.02 && by('d3') > by('d2'));   // split by what each owes
+  const r = { ...base, payments: [{ id: 'q', date: '2026-01-12', amount: 3000, status: 'cleared', kind: 'regular', target: 'd2,d3', method: 'ACH' }] };
+  const c2 = compute(r, '2026-01-13');
+  assert.equal(c2.alloc.q.filter((x) => x.drawId === 'd1').length, 0);   // the scheduled payment goes to the named draws only
+});

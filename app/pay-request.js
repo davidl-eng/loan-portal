@@ -20,8 +20,8 @@ export default function PayRequest({ action, next, nextDate, pastDue, payoff, dr
         <option value="paydown">Extra paydown</option><option value="payoff">Pay off in full ({money(payoff)} today)</option></select></div>
       <div><label>Amount</label><Money key={purpose} name="amount" required defaultValue={amt ?? ''} /></div>
       <div><label>{method === 'ach_debit' ? 'Debit on' : 'Sending on'}</label><input type="date" name="date" min={today} defaultValue={today} required /></div>
-      {purpose === 'paydown' && draws.length > 1 && <div><label>Apply to</label><select name="target"><option value="prorata">All draws, pro rata</option>
-        {draws.map((d, i) => <option key={d.id} value={d.id}>Draw #{i + 1} only ({money(d.owed)} owed)</option>)}</select></div>}
+      {purpose === 'paydown' && draws.filter((d) => d.owed > 0).length > 1 && <div><label>Apply to</label><select name="target"><option value="prorata">All draws with a balance, pro rata</option>
+        {draws.map((d, i) => <option key={d.id} value={d.id} disabled={!(d.owed > 0)}>Draw #{d.n || i + 1} {d.owed > 0 ? `only (${money(d.owed)} owed)` : '· paid in full, $0 balance'}</option>)}</select></div>}
     </div>
     <label>Note (optional)</label><input name="note" maxLength={500} placeholder={method === 'wire' ? 'Wire reference or sending bank' : ''} />
     {method === 'ach_debit' && <label className="small" style={{ display: 'block', fontWeight: 400, marginTop: 8 }}><input type="checkbox" name="authorize" value="yes" required style={{ width: 'auto', marginRight: 6 }} />

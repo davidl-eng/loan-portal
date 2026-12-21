@@ -24,7 +24,7 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
     </div>
     {offers.filter((o) => ['offered', 'accepted'].includes(o.status)).map((o) => <OfferCard key={o.id} o={o} mode={a.mode} drawIds={a.draws.map((d) => d.id)} owed={Object.fromEntries(a.draws.map((d) => [d.id, c.perDraw[d.id].remaining]))} owedAll={c.remaining} action={actions?.acceptOffer} />)}
     {c.payoff > 0.004 && <PayRequest action={actions?.requestPayment} next={c.nextAmt} nextDate={c.nextDate ? fdate(c.nextDate) : ''} pastDue={0} payoff={c.payoff} today={todayNY()}
-      draws={a.draws.filter((d) => c.perDraw[d.id].remaining > 0.004).map((d) => ({ id: d.id, owed: c.perDraw[d.id].payoff }))} instructions={instructions} word={T(a, 'payment').toLowerCase()}
+      draws={a.draws.map((d, i) => ({ id: d.id, n: i + 1, owed: c.perDraw[d.id].remaining > 0.004 ? c.perDraw[d.id].payoff : 0 }))} instructions={instructions} word={T(a, 'payment').toLowerCase()}
       disabled={!actions || a.status === 'closed'} pending={requests.filter((x) => x.kind === 'payment' && x.status === 'pending')} />}
     <div className="card" style={{ marginTop: 16 }}><h2>My draws</h2><DrawTable a={a} c={c} /></div>
     <div className="card" style={{ marginTop: 16 }}><h2>My {T(a, 'payments').toLowerCase()}</h2><PaymentTable a={a} c={c} /></div>

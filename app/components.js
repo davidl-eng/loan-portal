@@ -16,7 +16,7 @@ export function DrawTable({ a, c, staff, actions }) {
   if (!a.draws.length) return <div className="empty">No draws yet.</div>;
   const showRate = staff || a.mode === 'mca';
   const rateHead = staff ? 'Rate / factor' : 'Factor rate';
-  const rateCell = (d) => { if (d.factor > 0 && d.payAmt > 0) return staff ? <>factor {d.factor.toFixed(4)}<div className="sub small">MCA</div></> : d.factor.toFixed(4); const f = factorFromRate(d.rate, d.term, PER[freqOf(a)]).toFixed(4); return staff ? <>{pct(d.rate)}<div className="sub small">factor {f}</div></> : f; };
+  const rateCell = (d) => { if (d.factor > 0 && d.payAmt > 0) return staff ? <>factor {d.factor.toFixed(4)}<div className="sub small">{a.product === 'mca' ? 'MCA' : 'fixed factor'}</div></> : d.factor.toFixed(4); const f = factorFromRate(d.rate, d.term, PER[freqOf(a)]).toFixed(4); return staff ? <>{pct(d.rate)}<div className="sub small">factor {f}</div></> : f; };
   const tot = (k) => a.draws.reduce((s, d) => s + (c.perDraw[d.id][k] || 0), 0);
   const M = a.product === 'mca';   // MCA: collected and RTR only; the purchase price / discount split is for the books
   return (
