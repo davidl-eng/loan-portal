@@ -1,5 +1,6 @@
 import { instrRecipients } from '@/lib/notify';
 import Link from 'next/link';
+import { conflicts } from '@/lib/changes.mjs';
 import { compute } from '@/lib/engine.mjs';
 import { bankMap, dailyData, nextBizDay } from '@/lib/ach.mjs';
 import { money, fdate, todayNY } from '@/lib/fmt';
@@ -81,6 +82,17 @@ export default async function DealChanges({ sb, list, userId, mine, base, days =
         {sel && <Link className="small" href={`/admin/accounts/${sel.id}#instructions`}>Open {sel.dealId}'s page</Link>}</form>
       {sel ? <>{form}<div style={{ marginTop: 14 }}><b>{sel.dealId} payment calendar</b> <span className="sub small">· with every active instruction applied</span><DebitCalendar a={sel} banks={banks} today={today} /></div></> : <div className="sub small" style={{ marginTop: 6 }}>Pick the deal, then enter one or more steps: skip payments, change the amount, a one-time debit, or switch the account debited. Saving updates the schedule and the debit list and emails accounting and underwriting.</div>}
     </div>}
+    {(() => {
+      const byDeal = {}; for (const x of all) (byDeal[x.account_id] ||= []).push(x);
+      const found = Object.entries(byDeal).map(([id, rs]) => ({ id, c: conflicts(rs, [...(ctxOf(id).dates || []), ...rs.filter((x) => x.kind === 'extra').map((x) => x.start_date)].filter((d) => d >= todayNY())) })).filter((x) => x.c.length);
+      if (!found.length) return null;
+      const when2 = (t) => new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      return <div className="card" style={{ marginTop: 12, borderColor: '#f04438', background: '#fef3f2' }}><b>Conflicting instructions on {found.length} deal{found.length === 1 ? '' : 's'}</b>
+        <div className="sub small">Instructions entered at different times set the same payment. The one entered last is what gets debited. Cancel the one that's wrong on the deal's Debit instructions.</div>
+        {found.map(({ id, c }) => <div key={id} style={{ marginTop: 8 }}><Link href={`/admin/accounts/${id}#instructions`}><b>{deals[id].dealId} {deals[id].name}</b></Link>
+          {c.map((k) => <div key={k.key} className="small" style={{ marginTop: 4 }}>{fdate(k.from)}{k.to !== k.from ? ` – ${fdate(k.to)}` : ''} ({k.n} payment{k.n === 1 ? '' : 's'}), {k.dim === 'pay' ? 'the amount' : 'the account'} is set by:
+            <ul style={{ margin: '2px 0 0 18px' }}>{k.steps.map((x) => <li key={x.id}>{stepText(x, label, ctxOf(id))} <span className="sub">entered {when2(x.created_at)}{x.requested_email ? ` by ${x.requested_email.split('@')[0]}` : ''}</span>{x.id === k.wins.id ? <b> ← used</b> : ''}</li>)}</ul></div>)}</div>)}</div>;
+    })()}
     <DealTasks all={all} cancelled={cancelled} list={list} label={label} banks={banks} today={today} show={q.tasks}
       href={(t) => { const u = new URLSearchParams(keep); if (t === 'all') u.set('tasks', 'all'); else u.delete('tasks'); return `${path}?${u}#tasks`; }} />
     <details className="card" open><summary><h3 style={{ display: 'inline' }}>Calendar of all deal changes</h3> <span className="sub small">· every deal with an active instruction</span></summary>

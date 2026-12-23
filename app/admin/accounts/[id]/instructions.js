@@ -1,3 +1,4 @@
+import { conflicts } from '@/lib/changes.mjs';
 import { instrRecipients } from '@/lib/notify';
 import { money, fdate } from '@/lib/fmt';
 import { addInstructionSet, cancelInstruction } from '@/app/admin/actions';
@@ -28,6 +29,9 @@ export default async function Instructions({ sb, a, c, bounce, canAdd, today }) 
   const next = c.nextDate ? `${fdate(c.nextDate)}, ${money(c.nextAmt)}` : 'none scheduled';
   return (<>
     <div className="sub small">Stop debits, change the payment, resume the regular payment, add a one-time debit (for example, re-debit a bounce), or debit another account, all picked from lists. Several steps can be saved together; accounting and underwriting get one email listing them. Each one is stamped with who entered it and when, and can't be edited or deleted: to undo one, cancel it, which is recorded too. The payment schedule, the customer's portal and the daily debit list (and so the ACH file) follow them straight away. Next payment now: <b>{next}</b>.</div>
+    {(() => { const k = conflicts(list, [...(ctx.dates || []), ...list.filter((x) => x.kind === 'extra').map((x) => x.start_date)].filter((d) => d >= today)); return k.length > 0 && <div className="card" style={{ marginTop: 10, borderColor: '#f04438', background: '#fef3f2' }}>
+      <b>Conflicting instructions</b><div className="sub small">These were entered at different times and set the same payment. The one entered last is used; cancel the one that's wrong below.</div>
+      {k.map((x) => <div key={x.key} className="small" style={{ marginTop: 4 }}>{fdate(x.from)}{x.to !== x.from ? ` – ${fdate(x.to)}` : ''}: {x.steps.map((y) => stepText(y, label, ctx)).join(' vs. ')} → <b>{stepText(x.wins, label, ctx)}</b> is used.</div>)}</div>; })()}
     {canAdd && <InstrSteps recipients={await instrRecipients([a.underwriterEmail])} action={addInstructionSet} accountId={a.id} today={today} ctx={ctx} bounce={bounce || ''}
       banks={banks.map((b) => ({ id: b.id, label: label[b.id] }))} returned={returned.map((p) => ({ id: p.id, label: `${fdate(p.date)} · ${money(p.amount)} · ${p.retCode || 'returned'}` }))} />}
     <details className="fold" open={(a.changes || []).length > 0} style={{ marginTop: 12 }}><summary className="small"><b>Payment calendar</b> <span className="sub">· with every active instruction applied</span></summary><DebitCalendar a={a} banks={bankMap(bk)} today={today} /></details>

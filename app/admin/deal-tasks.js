@@ -4,6 +4,7 @@ import { dailyData, nextBizDay } from '@/lib/ach.mjs';
 import { money, fdate } from '@/lib/fmt';
 import { taskRows, currentDebit } from '@/lib/tasks.mjs';
 import { regularOf } from '@/lib/instrtext.mjs';
+import { effectiveRows } from '@/lib/changes.mjs';
 import { ExcelButton } from './accounting/client';
 
 const back = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
@@ -12,9 +13,12 @@ const shortDay = (t) => new Date(t).toLocaleDateString('en-US', { timeZone: 'Ame
 // The underwriters' Tasks sheet, kept by the portal: built from the instructions, and marked Completed from what actually happened.
 export default function DealTasks({ all, cancelled, list, label, banks, today, show, href }) {
   const deals = Object.fromEntries(list.map((r) => [r.a.id, r]));
-  const steps = all.filter((x) => x.kind !== 'cancel' && !cancelled[x.id]);
+  // per deal, the steps as the schedule uses them (a later resume ends earlier steps), so no task is listed for a restart that won't happen
+  const byDeal = {}; for (const x of all) (byDeal[x.account_id] ||= []).push(x);
+  const steps = Object.values(byDeal).flatMap((rs) => effectiveRows(rs));
   const norm = {}; const normalOf = (id) => (norm[id] ??= regularOf(deals[id].a, today).normal);
-  const rows = taskRows(steps, deals, label, normalOf);
+  const seenT = new Set();
+  const rows = taskRows(steps, deals, label, normalOf).filter((r) => { const k = `${r.accountId}|${r.due}|${r.text}`; if (seenT.has(k)) return false; seenT.add(k); return true; });
   // what each deal should be debited on each task date (daily cash report logic, instructions applied)
   const exp = {};
   for (const T of [...new Set(rows.map((r) => r.due))]) {

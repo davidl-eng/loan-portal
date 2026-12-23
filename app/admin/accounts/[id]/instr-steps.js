@@ -40,7 +40,7 @@ export default function InstrSteps({ action, accountId, banks, returned, bounce,
   // a picked date on a weekend or holiday moves to the next business day (one-time debits; every date on a daily deal)
   const setStart = (i, v) => { const st = steps[i], snap = st.kind === 'extra' || daily ? biz(v) : v; setMoved((m) => ({ ...m, [i]: snap !== v ? v : null })); set(i, 'start', snap); };
   const addStep = () => setSteps((s) => { const n = after(s[s.length - 1]); return [...s, { kind: 'amount', how: 'open', start: n && n > first ? n : first, count: '2' }]; });
-  const others = banks.filter((b) => !/\(primary\)$/.test(b.label));
+  const others = banks.filter((b) => !/\(primary\)$/.test(b.label)), primary = banks.find((b) => /\(primary\)$/.test(b.label));
   const next = (st) => {
     if (st.kind === 'extra') return 'Regular payments are not changed.';
     if (st.kind === 'resume') return afterText({ kind: 'resume' }, ctx) + '.';
@@ -68,7 +68,7 @@ export default function InstrSteps({ action, accountId, banks, returned, bounce,
         {st.kind === 'account' && <div><label>Debit from</label><select name={`bank_${i}`} required value={st.bank || ''} onChange={(e) => set(i, 'bank', e.target.value)}>
           <option value="">Pick the account…</option>{others.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</select></div>}
         {(st.kind === 'amount' || st.kind === 'extra') && others.length > 0 && <div><label>From account</label><select name={`bank_${i}`} value={st.bank || ''} onChange={(e) => set(i, 'bank', e.target.value)}>
-          <option value="">Primary account</option>{others.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</select></div>}
+          <option value={primary?.id || ''}>Primary account</option>{others.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}</select></div>}
       </div>
       {st.kind === 'account' && !others.length && <div className="sub small" style={{ color: 'var(--bad, #b42318)' }}>This deal has one bank account. Accounting adds another under Bank accounts on the deal, then you can switch to it.</div>}
       {datesOf(st).length > 0 && <div className="small" style={{ marginTop: 8 }}><b>Debit {datesOf(st).length === 1 ? 'date' : 'dates'}:</b> {datesOf(st).map(fd).join(', ')}</div>}

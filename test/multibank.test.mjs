@@ -68,3 +68,20 @@ test('resume ends what is still running; an open stop runs until resumed; cancel
   const run = (D) => dailyData([{ a }], D, false, banks, compute).deals[0];
   assert.equal(run('2026-12-18').debit, 0); assert.equal(run('2027-01-01').debit, 500);
 });
+
+import { conflicts, effectiveRows } from '../lib/changes.mjs';
+test('instructions entered at different times for the same payment are flagged; the last one is used', () => {
+  const r = (id, set, t, o) => ({ id, set_id: set, created_at: t, ...o });
+  const rows = [
+    r('a', 's1', '2026-12-18T10:00', { kind: 'amount', start_date: '2026-12-22', end_date: '2027-01-06', amount: 500, bank_account_id: 'b2' }),
+    r('b', 's2', '2026-12-23T10:00', { kind: 'amount', start_date: '2026-12-23', end_date: '2026-12-28', amount: 125, bank_account_id: 'b1' }),
+    r('c', 's2', '2026-12-23T10:00', { kind: 'amount', start_date: '2026-12-30', end_date: null, amount: 650 }),
+    r('d', 's2', '2026-12-23T10:00', { kind: 'resume', start_date: '2026-12-31', end_date: null }),
+  ];
+  const k = conflicts(rows, ['2026-12-23', '2026-12-24', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-04']);
+  const pay = k.filter((x) => x.dim === 'pay');
+  assert.deepEqual(pay.map((x) => [x.from, x.to, x.wins.id]), [['2026-12-23', '2026-12-28', 'b'], ['2026-12-30', '2026-12-30', 'c']]);
+  // the resume on Dec 31 ends the Dec 18 change on Dec 30, so nothing is flagged after it
+  assert.equal(effectiveRows(rows).find((x) => x.id === 'a').end_date, '2026-12-30');
+  assert.ok(!k.some((x) => x.to > '2026-12-30'));
+});
