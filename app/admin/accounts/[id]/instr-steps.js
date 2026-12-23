@@ -27,7 +27,7 @@ export default function InstrSteps({ action, accountId, banks, returned, bounce,
   };
   const after = (st) => { const ds = datesOf(st), last = ds[ds.length - 1] || (st.how === 'date' && st.end) || null; if (!last) return null; return D.find((d) => d > last) || n2d(nextBiz(d2n(last))); };
   const first = biz(today);
-  const [steps, setSteps] = useState([{ kind: bounce ? 'extra' : 'skip', how: 'one', start: first, count: '2' }]);
+  const [steps, setSteps] = useState([{ kind: bounce ? 'extra' : '', how: 'one', start: first, count: '2' }]);
   const [moved, setMoved] = useState({});
   const [reason, setReason] = useState(bounce ? 'Bounce – re-debit' : '');
   const set = (i, k, v) => setSteps((s) => s.map((x, j) => {
@@ -56,7 +56,7 @@ export default function InstrSteps({ action, accountId, banks, returned, bounce,
         {steps.length > 1 && <button type="button" className="btn s" onClick={() => setSteps((s) => s.filter((_, j) => j !== i))}>Remove step</button>}</div>
       <div className="grid g2" style={{ marginTop: 6 }}>
         <div><label>What</label><select name={`kind_${i}`} value={st.kind} onChange={(e) => set(i, 'kind', e.target.value)}>
-          {ACTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+          <option value="" disabled>Pick what to do…</option>{ACTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
         <div><label>{st.kind === 'extra' ? 'On' : 'Starting'}</label><input type="date" name={`start_${i}`} required value={st.start} min={today} onChange={(e) => setStart(i, e.target.value)} />
           {moved[i] && <div className="sub small">{fd(moved[i])} isn't a business day, so this starts {fd(st.start)}.</div>}</div>
         {HOW[st.kind] && <div><label>For how long</label><select name={`how_${i}`} value={st.how} onChange={(e) => set(i, 'how', e.target.value)}>
@@ -73,7 +73,7 @@ export default function InstrSteps({ action, accountId, banks, returned, bounce,
       {st.kind === 'account' && !others.length && <div className="sub small" style={{ color: 'var(--bad, #b42318)' }}>This deal has one bank account. Accounting adds another under Bank accounts on the deal, then you can switch to it.</div>}
       {datesOf(st).length > 0 && <div className="small" style={{ marginTop: 8 }}><b>Debit {datesOf(st).length === 1 ? 'date' : 'dates'}:</b> {datesOf(st).map(fd).join(', ')}</div>}
       {i > 0 && after(steps[i - 1]) && st.start < after(steps[i - 1]) && st.kind !== 'account' && <div className="small" style={{ marginTop: 4, color: 'var(--warn, #b54708)' }}>Step {i} still covers {fd(datesOf(steps[i - 1]).slice(-1)[0] || steps[i - 1].end)}; this step overlaps it. <button type="button" className="btn s" onClick={() => set(i, 'start', after(steps[i - 1]))}>Start {fd(after(steps[i - 1]))} instead</button></div>}
-      <div className="note small" style={{ marginTop: 8 }}><b>What happens next:</b> {next(st)}</div>
+      {st.kind && <div className="note small" style={{ marginTop: 8 }}><b>What happens next:</b> {next(st)}</div>}
     </div>))}
     <button type="button" className="btn s" onClick={addStep}>+ Add another step</button>
     <div className="grid g2" style={{ marginTop: 10 }}>

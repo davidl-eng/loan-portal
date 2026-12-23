@@ -22,15 +22,26 @@ export default function DebitCalendar({ a, banks, today, months = 2 }) {
     out.push({ title: m0.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }), cells });
   }
   const cell = (D) => {
-    const wd = new Date(D + 'T12:00:00Z').getUTCDay(), was = d0[D] || 0, now = d1[D] || 0;
+    const wd = new Date(D + 'T12:00:00Z').getUTCDay(), was = d0[D] || 0;
+    // a change to a higher amount is debited as entered (the schedule itself only lowers), so show that amount
+    const up = ch.filter((x) => x.kind === 'amount' && D >= x.start && (!x.end || D <= x.end)).at(-1);
+    const now = up && (d1[D] || 0) > 0.004 && up.amount > (d1[D] || 0) ? up.amount : d1[D] || 0;
     const extra = ch.filter((x) => x.kind === 'extra' && x.start === D).reduce((t, x) => t + x.amount, 0);
     const b = (now + extra) > 0.004 ? bankOn(a, D, banks) : null;
     const marks = [];
+    // only what is actually used on a day is marked: when instructions overlap, the one entered last
+    const cov = (x, d) => d >= x.start && (!x.end || d <= x.end);
+    const winAmt = (d) => ch.filter((x) => x.kind === 'amount' && cov(x, d)).at(-1), winAcct = (d) => ch.filter((x) => x.bankId && x.kind !== 'extra' && cov(x, d)).at(-1);
+    const used = (x, d) => (x.kind === 'amount' ? winAmt(d) === x : x.kind === 'account' ? winAcct(d) === x : true);
+    const acct = (x) => (banks[a.id]?.list?.[x.bankId]?.label || '').match(/••\w+/)?.[0] || 'other account';
+    const nPay = ch.filter((x) => ['skip', 'amount'].includes(x.kind) && cov(x, D)).length, nAcct = ch.filter((x) => x.bankId && x.kind !== 'extra' && cov(x, D)).length;
+    if ((was > 0.004 || now > 0.004) && (nPay > 1 || nAcct > 1)) marks.push('⚠ conflicting instructions');
     for (const x of ch) {
+      if (!used(x, D)) continue;
       if (x.kind === 'resume' && x.start === D) marks.push('▶ Resume regular');
-      if (['skip', 'amount', 'account'].includes(x.kind) && x.start === D && x.end === D) { marks.push(`● ${x.kind === 'skip' ? 'Stopped' : x.kind === 'amount' ? short(x.amount) : 'Other account'}, that payment only`); continue; }
-      if (['skip', 'amount', 'account'].includes(x.kind) && x.start === D) marks.push(x.kind === 'skip' ? `▶ Stop${x.openStop && !x.resumed ? ' (until resumed)' : ''}` : x.kind === 'amount' ? `▶ ${short(x.amount)} each` : '▶ Other account');
-      if (['skip', 'amount', 'account'].includes(x.kind) && x.end === D && !(x.kind === 'skip' && x.openStop && !x.resumed)) marks.push(`■ ${x.kind === 'skip' ? 'Stop' : x.kind === 'amount' ? short(x.amount) : 'Account switch'} ends`);
+      if (['skip', 'amount', 'account'].includes(x.kind) && x.start === D && x.end === D) { marks.push(`● ${x.kind === 'skip' ? 'Stopped' : x.kind === 'amount' ? short(x.amount) : 'From ' + acct(x)} this day only`); continue; }
+      if (['skip', 'amount', 'account'].includes(x.kind) && x.start === D) marks.push(x.kind === 'skip' ? `▶ Stop${x.openStop && !x.resumed ? ' (until resumed)' : ''}` : x.kind === 'amount' ? `▶ ${short(x.amount)} a payment from here` : `▶ From ${acct(x)}`);
+      if (['skip', 'amount', 'account'].includes(x.kind) && x.end === D && !(x.kind === 'skip' && x.openStop && !x.resumed)) marks.push(`■ ${x.kind === 'skip' ? 'Stop' : x.kind === 'amount' ? short(x.amount) : acct(x)} ends`);
     }
     const type = was > 0.004 && now <= 0.004 && !extra ? 'stop' : extra > 0 && now <= 0.004 ? 'extra' : Math.abs(now - was) > 0.004 ? 'change' : now > 0.004 ? 'normal' : 'off';
     return { wd, was, now, extra, b, marks, type, past: D < today };
