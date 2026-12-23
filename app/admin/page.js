@@ -3,9 +3,13 @@ import { staffOnly } from './guard';
 import { loadAll, loadBrands } from '@/lib/data';
 import { money } from '@/lib/fmt';
 import { freqOf, r2 } from '@/lib/engine.mjs';
+import { drawBrokers } from '@/lib/syndication.mjs';
 
 // Collections per week: a daily account pays about 5 times a week.
 const perWeek = (r) => r.c.weeklyNow * (freqOf(r.a) === 'daily' ? 5 : 1);
+// A deal's RTR (purchase price x factor, all advances) and upfront broker commission (same rule as the syndication pages).
+const rtrOf = (a) => r2(a.draws.reduce((t, d) => t + d.amount * (d.factor || 1), 0));
+const commOf = (a, B) => { const first = a.draws[0]?.id; return r2(a.draws.reduce((t, d) => t + drawBrokers(a, d.id, B).reduce((s, b) => s + (b.onLimit ? (d.id === first ? Number(a.limit || 0) * b.up : 0) : d.amount * b.up), 0), 0)); };
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +22,7 @@ export default async function Portfolio({ searchParams }) {
   const [all, brands, { count: pf }, { count: pc }, { data: reqs }] = await Promise.all([loadAll(sb, P), loadBrands(sb), sb.from('float_fees').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
     sb.from('broker_payments').select('id', { count: 'exact', head: true }).eq('kind', 'chargeback').eq('status', 'pending'),
     sb.from('requests').select('id,account_id,kind,method,amount,pay_date,req_date').eq('status', 'pending').order('created_at')]);
+  const B = mca ? Object.fromEntries(((await sb.from('brokers').select('id,upfront_pct,trailing_pct')).data || []).map((b) => [b.id, b])) : {};
   const approvals = ['owner', 'accounting', 'underwriting'].includes(profile.role) ? (pf || 0) + (pc || 0) : 0;
   const bname = Object.fromEntries(brands.map((b) => [b.code, b.name]));
   const term = String(q.s || '').trim().toLowerCase(), digits = term.replace(/\D/g, '');
@@ -35,31 +40,31 @@ export default async function Portfolio({ searchParams }) {
       <div className="small" style={{ marginTop: 4 }}>{reqs.map((x) => { const r = all.find((y) => y.a.id === x.account_id); return <div key={x.id}><Link href={`/admin/accounts/${x.account_id}`}>{r?.a.dealId} {r?.a.name}</Link>: {x.kind === 'payment' ? { wire: 'wire coming', ach_push: 'ACH coming', ach_debit: 'wants to be debited' }[x.method] : x.kind + ' request'} · {money(x.amount)}{x.pay_date ? ` on ${x.pay_date}` : ''}</div>; })}</div></div>}
     {approvals > 0 && <div className="card" style={{ marginTop: 12, borderColor: '#f5c26b', background: '#fef4e6' }}><b>{approvals} waiting for your approval</b> (float fees / broker chargebacks). <Link href="/admin/syndication?tab=approvals">Review</Link></div>}
     <div className="grid g6" style={{ marginTop: 16 }}>
-      {mca ? <><Kpi l="Total purchased" v={money(S((r) => r.c.drawn))} /><Kpi l="Purchase price outstanding" v={money(S((r) => r.c.outstanding))} />
-        <Kpi l="Collected" v={money(S((r) => r.c.prinPaid + r.c.intPaid))} /><Kpi l="Outstanding RTR" v={money(S((r) => r.c.payoff))} /></>
+      {mca ? <><Kpi l="Purchase price" v={money(S((r) => r.c.drawn))} s="total purchases" /><Kpi l="Commission" v={money(S((r) => commOf(r.a, B)))} s="upfront, to brokers" />
+        <Kpi l="Total RTR" v={money(S((r) => rtrOf(r.a)))} /><Kpi l="Collected RTR" v={money(S((r) => r.c.prinPaid + r.c.intPaid))} /><Kpi l="Outstanding RTR" v={money(S((r) => r.c.payoff))} /></>
       : <><Kpi l="Total credit lines" v={money(S((r) => r.a.limit))} />
       <Kpi l="Outstanding principal" v={money(S((r) => r.c.outstanding))} />
       <Kpi l="Available" v={money(S((r) => r.c.available))} />
       <Kpi l="Total payoff (RTR)" v={money(S((r) => r.c.payoff))} /></>}
       <Kpi l="Collections per week" v={money(S(perWeek))} s="daily accounts × 5" />
-      <Kpi l="Past due" v={money(S((r) => r.c.pastDue))} s={`${pastDue.length} account${pastDue.length === 1 ? '' : 's'}`} />
+      {!mca && <Kpi l="Past due" v={money(S((r) => r.c.pastDue))} s={`${pastDue.length} account${pastDue.length === 1 ? '' : 's'}`} />}
     </div>
     <div className="card" style={{ marginTop: 16, overflowX: 'auto' }}>
       {rows.length === 0 ? <div className="empty">{term ? <>No deals match “{q.s}”.</> : mca ? <>No MCA deals yet. <Link href="/admin/accounts/new?product=mca">Create the first one</Link>.</> : <>No accounts yet. <Link href="/admin/accounts/new">Create the first one</Link>.</>}</div> :
       <table className="tight"><thead><tr>
-        <th>Deal ID</th><th>Business</th><th>Brand</th>{mca ? <><th className="num">Purchase price</th><th className="num">Factor</th><th className="num">RTR</th><th className="num">Collected</th><th className="num">Outstanding RTR</th></>
-        : <><th>Type</th><th className="num">Line</th><th className="num">Outstanding</th><th className="num">Available</th><th className="num">Payoff (RTR)</th></>}<th className="num">Payment</th><th className="num">Past due</th><th>Status</th>
+        <th>Deal ID</th><th>Business</th><th>Brand</th>{mca ? <><th className="num">Purchase price</th><th className="num">Factor</th><th className="num">RTR</th><th className="num">Commission</th><th className="num">Collected RTR</th><th className="num">Outstanding RTR</th></>
+        : <><th>Type</th><th className="num">Line</th><th className="num">Outstanding</th><th className="num">Available</th><th className="num">Payoff (RTR)</th></>}<th className="num">Payment</th>{!mca && <th className="num">Past due</th>}<th>Status</th>
       </tr></thead><tbody>
         {rows.map(({ a, c }) => <tr key={a.id}>
           <td className="mono"><Link href={`/admin/accounts/${a.id}`}>{a.dealId}</Link></td>
           <td><Link href={`/admin/accounts/${a.id}`}>{a.name}</Link></td>
           <td className="small">{bname[a.brand] || a.brand}{a.funder ? <div className="sub">{a.funder}</div> : null}</td>
-          {mca ? <><td className="num">{money(c.drawn)}</td><td className="num">{a.draws[0]?.factor ? a.draws[0].factor.toFixed(3) : '—'}</td><td className="num">{money(r2(a.draws.reduce((t, d) => t + d.amount * (d.factor || 1), 0)))}</td>
-            <td className="num">{money(r2(c.prinPaid + c.intPaid))}</td><td className="num">{money(c.payoff)}</td></>
+          {mca ? <><td className="num">{money(c.drawn)}</td><td className="num">{a.draws[0]?.factor ? a.draws[0].factor.toFixed(3) : '—'}</td><td className="num">{money(rtrOf(a))}</td>
+            <td className="num">{money(commOf(a, B))}</td><td className="num">{money(r2(c.prinPaid + c.intPaid))}</td><td className="num">{money(c.payoff)}</td></>
           : <><td>{a.mode === 'mca' ? 'MCA' : 'Loan'}</td>
           <td className="num">{money(a.limit)}</td><td className="num">{money(c.outstanding)}</td><td className="num">{money(c.available)}</td>
           <td className="num">{money(c.payoff)}</td></>}<td className="num">{money(c.weeklyNow)}<span className="sub small">{freqOf(a) === 'daily' ? '/day' : '/wk'}</span></td>
-          <td className="num">{c.pastDue > 0.004 ? <span className="tag bad">{money(c.pastDue)}</span> : '—'}</td>
+          {!mca && <td className="num">{c.pastDue > 0.004 ? <span className="tag bad">{money(c.pastDue)}</span> : '—'}</td>}
           <td><span className={'tag ' + (a.status === 'active' ? 'ok' : 'warn')}>{a.status}</span>{/^TEST-/.test(a.dealId || '') && <span className="tag warn" title="Loaded from MCA Suite to check the math; never debited">Test</span>}</td>
         </tr>)}
       </tbody></table>}

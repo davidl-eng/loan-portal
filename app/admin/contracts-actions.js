@@ -72,7 +72,7 @@ export async function generateContract(fd) {
   const sha = await sha256hex(bytes), cid = crypto.randomUUID(), path = `contracts/${id}/${cid}.pdf`;
   const up = await sb.storage.from('deal-docs').upload(path, bytes, { contentType: 'application/pdf' });
   if (up.error) back(id, { err: 'Could not save the contract: ' + up.error.message });
-  const title = brandForm ? `${kind[0].toUpperCase() + kind.slice(1)} ${brandTitle}` : kind === 'loan_confirmation' ? `Loan Confirmation ${D.loan?.number || ''}` : kind === 'mca' ? 'Master Purchase Agreement (MCA)' : 'Master Business Line of Credit and Security Agreement';
+  const title = brandForm ? `${kind[0].toUpperCase() + kind.slice(1)} ${brandTitle}` : kind === 'loan_confirmation' ? `Loan Confirmation ${D.loan?.number || ''}` : kind === 'mca' ? 'MCA Line of Credit Agreement' : 'Master Business Line of Credit and Security Agreement';
   const { error } = await sb.from('contracts').insert({ id: cid, account_id: id, draw_id: drawId, kind, title, file_path: path, sha256: sha, signers, sign_map: signMap, created_by: profile.email });
   if (error) { await sb.storage.from('deal-docs').remove([path]); back(id, { err: error.message }); }
   revalidatePath(`/admin/accounts/${id}`);
