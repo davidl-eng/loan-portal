@@ -1,4 +1,5 @@
 import LetterForm from '../letters/letter-form';
+import Letterheads from './letterheads';
 import ProductFilter, { productOf, onlyProduct } from '../product-filter';
 import Link from 'next/link';
 import { MorningReports } from './morning';
@@ -45,6 +46,7 @@ export default async function Accounting({ searchParams }) {
   if (tab === 'banks') body = await Banks({ sb, list });
   if (tab === 'payouts') body = await WeeklyPayouts({ sb, list: all, q, today: todayNY() });
   if (tab === 'letters') body = <div className="card"><h2>Letters</h2><p className="sub">Zero balance letters, early payoff addendums and payoff letters on any brand's letterhead, including deals that aren't in the portal. Type the details, then Create letter. For a portal deal, use the Letters section on the deal page: it fills in the figures and files the letter under the deal.</p><LetterForm brands={(await loadBrands(sb)).filter((b) => b.active !== false)} /></div>;
+  if (tab === 'letters') body = <>{body}<Letterheads sb={sb} brands={(await loadBrands(sb)).filter((b) => b.active !== false)} role={profile.role} /></>;
   if (tab === 'changes') body = await DealChanges({ sb, list, userId: profile.id, mine: q.who === 'mine', base: `/admin/accounting?tab=changes${P ? `&p=${P}` : ''}`, q, canAdd: true });
   if (tab === 'commissions') body = await Commissions({ sb, list, q, today: todayNY(), canPay: true });
   return (<>

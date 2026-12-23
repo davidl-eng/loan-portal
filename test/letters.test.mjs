@@ -38,3 +38,23 @@ test('brand forms fill, never use SSN boxes, and record where each signer signs'
     assert.equal(r.signMap.sig[1].length, 0, 'no second-signer spots without a second signer');
   }
 });
+
+test('payoff and early payoff letters print the brand wire block; zero balance letters do not', () => {
+  const wire = { bank_name: 'Sample Bank', account_name: 'Sample Advance LLC', holder_address: '1 Main St, Town NJ 08701', account_number: '123456789', routing: '021000021' };
+  const bw = { name: 'Sample Advance', legal_name: 'Sample Advance LLC', wire };
+  const p = letterBody('payoff', bw, { merchant: 'ACME LLC', date: '2026-12-23', amount: 1000, goodThrough: '2026-12-30' });
+  const blk = p.paras.find((x) => x && x.wire);
+  assert.deepEqual(blk.wire, ['Sample Bank', 'c/o Sample Advance LLC', '1 Main St, Town NJ 08701', 'Account #: 123456789', 'Wire Routing #: 021000021']);
+  assert.ok(!p.paras.includes('Please contact us for payment instructions.'));
+  const e = letterBody('epo', bw, { merchant: 'ACME LLC', price: 1, rtr: 2, tiers: [{ amount: 5, days: 30 }] });
+  assert.ok(e.paras.some((x) => x && x.wire));
+  const z = letterBody('zbl', bw, { merchant: 'ACME LLC', date: '2026-12-23' });
+  assert.ok(!z.paras.some((x) => x && x.wire));
+  const none = letterBody('payoff', { name: 'X' }, { merchant: 'ACME LLC', date: '2026-12-23', amount: 1, goodThrough: '2026-12-30' });
+  assert.ok(none.paras.includes('Please contact us for payment instructions.'));
+});
+
+test('a letter with a wire block builds as a PDF', async () => {
+  const bytes = await buildLetter('payoff', { name: 'Sample Advance', wire: { bank_name: 'Sample Bank', account_number: '123456789', routing: '021000021' } }, { merchant: 'ACME LLC', date: '2026-12-23', amount: 1000, goodThrough: '2026-12-30' });
+  assert.ok(bytes.length > 1000);
+});

@@ -16,6 +16,7 @@ export async function POST(req) {
   const date = str(fd, 'date', 10); if (!isDate(date)) return fail('Enter the letter date.');
   const merchant = str(fd, 'merchant', 160); if (!merchant) return fail('Enter the merchant’s legal name.');
   const { data: b } = await sb.from('brands').select('*').eq('code', str(fd, 'brand', 40)).maybeSingle(); if (!b) return fail('Choose the brand.');
+  if (kind !== 'zbl') { const { data: w } = await sb.from('brand_payoff_wire').select('*').eq('brand', b.code).maybeSingle(); b.wire = w || null; }
   const f = { merchant, date, agreementName: str(fd, 'agreement_name', 80) || null, agreementDate: isDate(str(fd, 'agreement_date', 10)) ? str(fd, 'agreement_date', 10) : null, signer: str(fd, 'signer', 80) || null };
   if (kind === 'epo') {
     Object.assign(f, { short: str(fd, 'short', 12) || (b.name.split(/\s+/).map((w) => w[0]).join('').toUpperCase()), price: amt(fd, 'price'), rtr: amt(fd, 'rtr'), pct: str(fd, 'pct', 10).replace(/%/g, ''), pay: amt(fd, 'pay'), freq: str(fd, 'freq', 10) || 'weekly', from: isDate(str(fd, 'from', 10)) ? str(fd, 'from', 10) : null,

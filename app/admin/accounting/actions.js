@@ -420,3 +420,28 @@ export async function allDebitsSheet(prev, fd) {
     return { rows, skipped, eff: fd.get('effective') };
   } catch (e) { return { err: errMsg(e) }; }
 }
+
+// A brand's letterhead lines (owner) and the payoff wire instructions printed on its letters (owner or accounting).
+export async function saveLetterhead(fd) {
+  const { sb, profile } = await acctOnly();
+  const code = String(fd.get('brand') || ''), t = (k, m = 200) => String(fd.get(k) || '').trim().slice(0, m) || null;
+  const msgs = [];
+  if (profile.role === 'owner') {
+    const { error } = await sb.from('brands').update({ letter_address: t('letter_address'), support_email: t('support_email', 120), support_phone: t('support_phone', 40) }).eq('code', code);
+    if (error) go('letters', { err: error.message });
+  }
+  const routing = String(fd.get('routing') || '').replace(/\D/g, ''), acct = String(fd.get('account_number') || '').replace(/[^\d]/g, '');
+  const { data: cur } = await sb.from('brand_payoff_wire').select('account_number').eq('brand', code).maybeSingle();
+  const anyWire = t('bank_name') || t('account_name') || t('holder_address') || routing || acct;
+  if (anyWire) {
+    if (routing && !abaOk(routing)) go('letters', { err: `${routing} is not a valid routing number.` });
+    if (acct && (acct.length < 4 || acct.length > 17)) go('letters', { err: 'The account number should be 4 to 17 digits.' });
+    const row = { brand: code, bank_name: t('bank_name', 80), account_name: t('account_name', 120), holder_address: t('holder_address'), routing: routing || null,
+      account_number: acct || cur?.account_number || null, updated_by: profile.email, updated_at: new Date().toISOString() };
+    const { error } = await sb.from('brand_payoff_wire').upsert(row);
+    if (error) go('letters', { err: error.message });
+    msgs.push('wire instructions');
+  }
+  revalidatePath('/admin/accounting');
+  go('letters', { ok: `Saved ${profile.role === 'owner' ? 'the letterhead' : ''}${profile.role === 'owner' && msgs.length ? ' and ' : ''}${msgs.join('')} for ${code}.` });
+}
