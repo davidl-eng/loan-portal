@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { staffOnly } from '../../guard';
 import { buildLetter, LETTERS } from '@/lib/letters.mjs';
 import { revalidatePath } from 'next/cache';
+import { loadBrands } from '@/lib/data';
 
 const str = (fd, k, max = 200) => String(fd.get(k) || '').trim().slice(0, max);
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
@@ -15,7 +16,7 @@ export async function POST(req) {
   const kind = LETTERS[str(fd, 'kind', 10)] ? str(fd, 'kind', 10) : null; if (!kind) return fail('Choose which letter.');
   const date = str(fd, 'date', 10); if (!isDate(date)) return fail('Enter the letter date.');
   const merchant = str(fd, 'merchant', 160); if (!merchant) return fail('Enter the merchant’s legal name.');
-  const { data: b } = await sb.from('brands').select('*').eq('code', str(fd, 'brand', 40)).maybeSingle(); if (!b) return fail('Choose the brand.');
+  const b = (await loadBrands(sb)).find((x) => x.code === str(fd, 'brand', 40)); if (!b) return fail('Choose the brand.');
   if (kind !== 'zbl') { const { data: w } = await sb.from('brand_payoff_wire').select('*').eq('brand', b.code).maybeSingle(); b.wire = w || null; }
   const f = { merchant, date, agreementName: str(fd, 'agreement_name', 80) || null, agreementDate: isDate(str(fd, 'agreement_date', 10)) ? str(fd, 'agreement_date', 10) : null, signer: str(fd, 'signer', 80) || null };
   if (kind === 'epo') {

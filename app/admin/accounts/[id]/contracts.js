@@ -1,5 +1,6 @@
 import { fdate, money, todayNY } from '@/lib/fmt';
-import { KINDS, kindFor } from '@/lib/contracts.mjs';
+import { KINDS, kindFor, kindsFor } from '@/lib/contracts.mjs';
+import { loadBrands } from '@/lib/data';
 import { ConfirmButton } from '@/app/inputs';
 import { EntityEditor } from './contracts-client';
 import { saveCrossEntities, generateContract, sendContract, voidContract } from '../../contracts-actions';
@@ -9,6 +10,7 @@ const when = (t) => (t ? new Date(t).toLocaleString('en-US', { timeZone: 'Americ
 
 // Contracts on a deal: cross-collateral entities, generate from the deal's details, send to sign in the portal.
 export default async function Contracts({ sb, a, role }) {
+  const kinds = kindsFor((await loadBrands(sb)).map((b) => b.code));
   const canWrite = ['owner', 'accounting', 'underwriting', 'servicing'].includes(role);
   const { data: list } = await sb.from('contracts').select('*').eq('account_id', a.id).order('created_at', { ascending: false });
   const paths = (list || []).flatMap((c) => [c.file_path, c.signed_path]).filter(Boolean);
@@ -27,7 +29,7 @@ export default async function Contracts({ sb, a, role }) {
       <form action={generateContract} style={{ marginTop: 10 }}>
         <input type="hidden" name="account_id" value={a.id} />
         <div className="grid g6">
-          <div><label>Agreement</label><select name="kind" defaultValue={kindFor(a)}>{Object.entries(KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+          <div><label>Agreement</label><select name="kind" defaultValue={kinds.includes(kindFor(a)) ? kindFor(a) : kinds[0]}>{kinds.map((k) => <option key={k} value={k}>{KINDS[k]}</option>)}</select></div>
           <div><label>{word} for the confirmation / terms</label><select name="draw_id" defaultValue={a.draws.length ? a.draws[a.draws.length - 1].id : ''}>
             <option value="">None (leave the loan terms blank)</option>
             {a.draws.map((d, i) => <option key={d.id} value={d.id}>{word} #{i + 1} · {fdate(d.date)} · {money(d.amount)}</option>)}</select></div>

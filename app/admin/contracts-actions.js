@@ -2,8 +2,8 @@
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { staffOnly } from './guard';
-import { loadOne } from '@/lib/data';
-import { contractData, buildContract, sha256hex, KINDS, BRAND_KINDS } from '@/lib/contracts.mjs';
+import { loadOne, loadBrands } from '@/lib/data';
+import { contractData, buildContract, sha256hex, KINDS, BRAND_KINDS, kindsFor } from '@/lib/contracts.mjs';
 import { buildBrandContract, BRAND_FORMS } from '@/lib/brandcontracts.mjs';
 import { emailPeople } from '@/lib/notify';
 
@@ -36,6 +36,7 @@ export async function generateContract(fd) {
   const { sb, profile } = await writer(); const id = str(fd, 'account_id', 60);
   const kind = KINDS[str(fd, 'kind', 30)] ? str(fd, 'kind', 30) : null;
   if (!kind) back(id, { err: 'Choose which agreement to generate.' });
+  if (!kindsFor((await loadBrands(sb)).map((b) => b.code)).includes(kind)) back(id, { err: 'That agreement belongs to a brand your login can’t use.' });
   const date = str(fd, 'date', 10); if (!isDate(date)) back(id, { err: 'Enter the agreement date.' });
   const r = await loadOne(sb, id); if (!r) back(id, { err: 'Deal not found.' });
   const a = r.a, drawId = str(fd, 'draw_id', 60) || null;

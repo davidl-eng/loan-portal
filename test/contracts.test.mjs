@@ -33,3 +33,10 @@ test('loan confirmation is one page; MCA fills the disclosure', async () => {
   const t = await text(await buildContract(await blank(13), contractData(m, { kind: 'mca', drawId: 'd1', date: '2026-12-20', signers })));
   assert.match(t[0], /SAMPLE HOLDINGS LLC/); assert.match(t[0], /405,000\.00/); assert.match(t[0], /2,596\.15/); assert.match(t[0], /Thursday/);
 });
+
+import { kindsFor } from '../lib/contracts.mjs';
+test('a login limited to some brands only gets their agreements', () => {
+  assert.deepEqual(kindsFor(['epic']), ['epic']);
+  assert.deepEqual(kindsFor(['trueline']), ['loan', 'loan_confirmation', 'mca']);
+  assert.deepEqual(kindsFor(['trueline', 'orange']), ['loan', 'loan_confirmation', 'mca', 'orange']);
+});
