@@ -28,6 +28,20 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
       <Kpi l={T(a, 'paidToDate')} v={money(paid)} />
     </div>
     {offers.filter((o) => ['offered', 'accepted'].includes(o.status)).map((o) => <OfferCard key={o.id} o={o} mode={a.mode} oneTime={a.product === 'mca'} drawIds={a.draws.map((d) => d.id)} owed={Object.fromEntries(a.draws.map((d) => [d.id, c.perDraw[d.id].remaining]))} owedAll={c.remaining} action={actions?.acceptOffer} />)}
+    {(() => {  // draws approved and on their way, or sent in the last 10 days; requests declined in the last 10 days
+      const t = todayNY(), ago = (d) => (new Date(t) - new Date(d)) / 864e5;
+      const coming = a.draws.map((d, i) => ({ d, i })).filter(({ d }) => !d.disbursed || ago(d.date) <= 10);
+      const declined = requests.filter((x) => x.kind === 'draw' && x.status === 'declined' && x.decided_at && ago(String(x.decided_at).slice(0, 10)) <= 10);
+      if (!coming.length && !declined.length) return null;
+      return <div className="card" style={{ marginTop: 16, borderColor: '#9db4f0', background: '#f3f6fd' }}><h2>Your {T(a, 'draw').toLowerCase()}s</h2>
+        {coming.map(({ d, i }) => { const p = c.perDraw[d.id], fee = r2(d.amount - p.net);
+          return <div key={d.id} style={{ marginTop: 8 }}>{d.disbursed
+            ? <><b>✓ Sent: {T(a, 'draw')} #{i + 1}, {money(p.net)}</b> was sent to your bank account on {fdate(d.date)}{d.disbursedRef ? ` (${d.disbursedRef})` : ''}.</>
+            : <><b>Approved: {T(a, 'draw')} #{i + 1} for {money(d.amount)}</b>. We&apos;re sending <b>{money(p.net)}</b>{fee > 0.004 ? ` (after the ${money(fee)} fee)` : ''} by ACH to your bank account on file, dated <b>{fdate(d.date)}</b>.
+              <div className="sub small">ACH deposits usually show the same day; allow until the end of the next business day. Your {T(a, 'payment').toLowerCase()}s for it start {(() => { const f = c.inst.filter((x) => x.drawId === d.id).map((x) => x.date).sort()[0]; return f ? fdate(f) : 'on your next scheduled date'; })()}.</div></>}</div>; })}
+        {declined.map((x) => <div key={x.id} style={{ marginTop: 8 }}><b>Not approved:</b> your request for {money(Number(x.amount))} on {fdate(String(x.created_at).slice(0, 10))}. Please contact us if you have questions.</div>)}
+      </div>;
+    })()}
     {toConfirm.map((x) => <ConfirmOffer key={x.id} id={x.id} doc={x.doc} note={x.note} merchant={a.legalName || a.name} action={actions?.confirmDraw} disabled={!actions?.confirmDraw} />)}
     <div className="grid g2" style={{ alignItems: 'start' }}>
     {a.product !== 'mca' && a.status === 'active' && <DrawRequest a={drawTermsOf(a)} c={{ available: c.available, weeklyNow: c.weeklyNow }} today={todayNY()} action={actions?.requestDraw} disabled={!actions} label={T(a, 'reqDraw')}

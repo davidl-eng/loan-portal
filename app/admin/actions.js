@@ -1,9 +1,11 @@
 'use server';
 import { instructionEmail, regularOf, REASONS } from '@/lib/instrtext.mjs';
-import { emailInstructionSet } from '@/lib/notify';
+import { emailInstructionSet, sendEmail } from '@/lib/notify';
+import { after } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { staffOnly } from './guard';
+import { supabaseAdmin } from '@/lib/supabase/admin';
 import { loadOne } from '@/lib/data';
 import { todayNY } from '@/lib/fmt';
 import { abaOk } from '@/lib/ach.mjs';
@@ -206,6 +208,18 @@ export async function decideRequest(fd) {
   const { error } = await sb.from('requests').update({ status, decided_by: user.id, decided_at: new Date().toISOString(), payment_id: paymentId }).eq('id', req.id).eq('status', 'pending');
   if (error) back(id, { err: error.message });
   revalidatePath(`/admin/accounts/${id}`);
+  // tell the merchant: draw approved (with what's sent and when) or not approved; sent after the page has answered
+  if (req.kind === 'draw') after(async () => {
+    const admin = supabaseAdmin(); if (!admin) return;
+    const [{ data: logins }, r] = await Promise.all([admin.from('profiles').select('email').eq('account_id', id).eq('role', 'customer'), drawNo ? loadOne(admin, id) : null]);
+    const to = (logins || []).map((p) => p.email).filter(Boolean); if (!to.length) return;
+    const $ = (x) => '$' + Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const d = r?.a.draws.at(-1), net = d ? r.c.perDraw[d.id].net : 0, when = drawDate ? new Date(drawDate + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }) : '';
+    const site = process.env.NEXT_PUBLIC_SITE_URL || 'https://portal.trueline.capital';
+    const lines = drawNo ? [`Your draw request for ${$(req.amount)} has been approved.`, `We're sending ${$(net)}${Number(req.amount) - net > 0.004 ? ` (after the ${$(Number(req.amount) - net)} fee)` : ''} by ACH to your bank account on file, dated ${when}.`, 'ACH deposits usually show the same day; allow until the end of the next business day.', `You can see it any time in your portal: ${site}/portal`]
+      : [`Your draw request for ${$(req.amount)} was not approved.`, 'Please contact us if you have any questions.'];
+    await sendEmail({ to, subject: drawNo ? `Your draw of ${$(req.amount)} is approved` : 'About your draw request', text: lines.join('\n\n'), html: lines.map((l) => `<p>${l.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</p>`).join('') });
+  });
   if (drawNo) back(id, { ok: `Draw #${drawNo} added for ${drawDate}. It's waiting to be funded: it shows in Accounting → Daily ACH file as a draw credit and goes out in the next ACH file.` });
   back(id, { ok: paymentId ? `Debit queued for ${req.pay_date && req.pay_date > todayNY() ? req.pay_date : 'today'}: it's a pending ACH payment and will be in the next ACH file.`
     : 'Request ' + (req.kind === 'payment' && status === 'approved' ? 'acknowledged. Record the payment when it arrives.' : status + (status === 'approved' ? '. Add the draw or paydown below to post it.' : '')) });
