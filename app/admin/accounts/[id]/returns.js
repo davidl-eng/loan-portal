@@ -26,5 +26,5 @@ export default async function Returns({ sb, r, today, canSave }) {
   const list = planInputs(a, c, { shares, comm, up, tr, synFee, trShare, collected }, today);
   const targets = { minMultiple: Number(tg?.min_multiple ?? 1.2), minAnnual: Number(tg?.min_annual ?? 0.4) };
   return <ReturnPlanner draws={list} asOf={today} daily={a.payFreq === 'daily'} broker={broker}
-    targets={targets} canSave={canSave} save={saveReturnTargets} accountId={a.id} mca={a.mode === 'mca'} />;
+    targets={targets} canSave={canSave} save={saveReturnTargets} accountId={a.id} mca={a.mode === 'mca'} oneTime={a.product === 'mca'} />;
 }

@@ -100,9 +100,9 @@ export default async function Account({ params, searchParams }) {
           <td>{x.confirmation && <Link className="small" href={`/admin/accounts/${a.id}/requests/${x.id}`}>Confirmation {x.confirmation.number}</Link>}</td><td><span className={'tag' + (x.status === 'approved' ? ' ok' : '')}>{x.status === 'approved' ? (x.payment_id ? 'Approved, debit queued' : 'Approved') : 'Declined'}</span> <span className="sub small">{fdate(String(x.decided_at).slice(0, 10))}</span></td>
           <td><form action={undoRequest}><Hidden /><input type="hidden" name="request_id" value={x.id} /><ConfirmButton className="btn s" message={'Undo this? The request goes back to waiting' + (x.payment_id ? ' and the queued debit is removed.' : '.')}>Undo</ConfirmButton></form></td></tr>)}</tbody></table></details>}</div>}
 
-    <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'draw')}s</h2><DrawTable a={a} c={c} staff actions={drawActions} /></div>
+    {a.product !== 'mca' && <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'draw')}s</h2><DrawTable a={a} c={c} staff actions={drawActions} /></div>}
     <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'payments')}</h2><PaymentTable a={a} c={c} staff actions={payActions} feeActions={(f) => <form action={deleteFee}><Hidden /><input type="hidden" name="fee_id" value={f.id} /><ConfirmButton className="btn s d" message="Delete this fee?">Delete</ConfirmButton></form>} />
-      {c.payoff > 0.004 && <details className="fold" style={{ marginTop: 10 }}><summary className="small"><b>Paydown calculator</b> <span className="sub">· what an extra {T(a, 'payment').toLowerCase()} would do (what the customer sees)</span></summary>
+      {c.payoff > 0.004 && a.product !== 'mca' && <details className="fold" style={{ marginTop: 10 }}><summary className="small"><b>Paydown calculator</b> <span className="sub">· what an extra {T(a, 'payment').toLowerCase()} would do (what the customer sees)</span></summary>
         <div style={{ marginTop: 10 }}><PaydownCalc a={a} asOf={today} /></div></details>}</div>
     <Fold title="Bank data (Plaid)" id="bank-data" sub={isDemoDeal(a) ? 'sample data for the demo' : 'not connected'}><BankData a={a} c={c} today={today} demo={isDemoDeal(a)} rules={mrules.data?.rules} /></Fold>
     <details className="card fold" id="instructions" open={!!q.bounce || (a.changes || []).length > 0} style={{ marginTop: 12 }}><summary><b>Debit instructions</b><span className="sub small"> · {(a.changes || []).length ? `${a.changes.length} active` : 'skip, change or add a debit'}</span></summary>
@@ -128,9 +128,9 @@ export default async function Account({ params, searchParams }) {
         <div><label>Note to the client (optional)</label><input name="note" maxLength={500} /></div>
         <div><button className="btn p">Send offer to the client</button></div></form>}
     </Fold>
-    {a.payments.length > 0 && <Fold title={`Ledger by ${T(a, 'draw').toLowerCase()}`} sub={a.product === 'mca' ? `what each ${T(a, 'payment').toLowerCase()} collected and the RTR left` : `${T(a, 'principal').toLowerCase()} and ${T(a, 'finance').toLowerCase()} applied from each ${T(a, 'payment').toLowerCase()} to each ${T(a, 'draw').toLowerCase()}`}><DrawLedger a={a} c={c} /></Fold>}
+    {a.payments.length > 0 && a.product !== 'mca' && <Fold title={`Ledger by ${T(a, 'draw').toLowerCase()}`} sub={a.product === 'mca' ? `what each ${T(a, 'payment').toLowerCase()} collected and the RTR left` : `${T(a, 'principal').toLowerCase()} and ${T(a, 'finance').toLowerCase()} applied from each ${T(a, 'payment').toLowerCase()} to each ${T(a, 'draw').toLowerCase()}`}><DrawLedger a={a} c={c} /></Fold>}
 
-    {c.payoff > 0.004 && ['owner', 'accounting', 'underwriting'].includes(profile.role) && <details className="card" style={{ marginTop: 16 }}><summary><b>Discount &amp; return planner</b> <span className="sub small">(lender only: early payoff discounts, bulk paydowns, broker commission and our return)</span></summary>
+    {c.payoff > 0.004 && ['owner', 'accounting', 'underwriting'].includes(profile.role) && <details className="card" style={{ marginTop: 16 }}><summary><b>Discount &amp; return planner</b> <span className="sub small">{a.product === 'mca' ? '(lender only: payoff at a revised factor, and our return)' : '(lender only: early payoff discounts, bulk paydowns, broker commission and our return)'}</span></summary>
       <div style={{ marginTop: 10 }}><Returns sb={sb} r={r} today={today} canSave={profile.role === 'owner'} /></div></details>}
     <div>
       {a.product !== 'mca' && a.status === 'active' && ['owner', 'accounting', 'underwriting'].includes(profile.role) && <Fold title="Send new money to the merchant to confirm" sub="the draw confirmation is filled in for them"><form action={sendNewMoney} className="card"><Hidden />
@@ -156,7 +156,7 @@ export default async function Account({ params, searchParams }) {
         <button className="btn p" style={{ marginTop: 14 }} disabled={a.status !== 'active'}>Add draw</button>
       </form></Fold>}
 
-      <Fold title="Record payment"><form action={addPayment} className="card"><Hidden /><h2>Record payment</h2>
+      {a.product !== 'mca' && <Fold title="Record payment"><form action={addPayment} className="card"><Hidden /><h2>Record payment</h2>
         <div className="f2">
           <div><label>Amount</label><Money name="amount" required /></div>
           <div><label>Date</label><input name="date" type="date" defaultValue={today} required /></div>
@@ -167,16 +167,9 @@ export default async function Account({ params, searchParams }) {
           <PaydownFields a={a} c={c} target={null} effect={null} />
         </div>
         <button className="btn p" style={{ marginTop: 14 }}>Record payment</button>
-      </form></Fold>
+      </form></Fold>}
 
-      {a.product === 'mca' ? <Fold title="Add a fee" sub="fees show in the remittance list"><form action={addFee} className="card"><Hidden /><h2>Add fee</h2>
-        <div className="f2">
-          <div><label>Amount</label><Money name="amount" required /></div>
-          <div><label>Date</label><input name="date" type="date" defaultValue={today} required /></div>
-        </div>
-        <label>Description</label><input name="desc" required />
-        <button className="btn" style={{ marginTop: 14 }}>Add fee</button>
-      </form></Fold> : <><Fold title="Fees" sub={a.fees.length ? `${a.fees.length} on the account · ${money(c.feesDue)} unpaid` : 'none yet'}><form action={addFee} className="card"><Hidden /><h2>Add fee</h2>
+      {a.product === 'mca' ? null : <><Fold title="Fees" sub={a.fees.length ? `${a.fees.length} on the account · ${money(c.feesDue)} unpaid` : 'none yet'}><form action={addFee} className="card"><Hidden /><h2>Add fee</h2>
         <div className="f2">
           <div><label>Amount</label><Money name="amount" required /></div>
           <div><label>Date</label><input name="date" type="date" defaultValue={today} required /></div>

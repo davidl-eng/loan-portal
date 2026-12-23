@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { staffOnly } from '../../../../guard';
 import { loadOne } from '@/lib/data';
-import { updatePayment, deletePayment } from '../../../../actions';
+import { updatePayment, deletePayment, addFee } from '../../../../actions';
 import { Money, ConfirmButton } from '@/app/inputs';
 
 export const dynamic = 'force-dynamic';
@@ -49,6 +49,17 @@ export default async function EditPayment({ params, searchParams }) {
       <label>Note</label><input name="note" defaultValue={p.note || ''} />
       {fix && <><label>Reason for a correction (shown on the reversed payment)</label><input name="reason" placeholder="e.g. Wrong amount keyed" /></>}
       <button className="btn p" style={{ marginTop: 16 }}>Save payment</button>
+    </form>
+    <form action={addFee} className="card" style={{ marginTop: 16, maxWidth: 760 }}>
+      <input type="hidden" name="account_id" value={id} />
+      <h2>Add a fee to this {r.a.product === 'mca' ? 'remittance' : 'payment'}</h2>
+      <div className="sub small">Dated the same day, it shows directly under this {r.a.product === 'mca' ? 'remittance' : 'payment'} on the deal. A returned {r.a.product === 'mca' ? 'remittance' : 'payment'} already gets the automatic NSF fee: don't add it twice.</div>
+      <div className="f2" style={{ marginTop: 8 }}>
+        <div><label>Amount</label><Money name="amount" required /></div>
+        <div><label>Date</label><input name="date" type="date" required defaultValue={p.date} /></div>
+        <div><label>Description</label><input name="desc" required /></div>
+      </div>
+      <button className="btn" style={{ marginTop: 12 }}>Add fee</button>
     </form>
     <form action={deletePayment} style={{ marginTop: 16 }}>
       <input type="hidden" name="account_id" value={id} /><input type="hidden" name="payment_id" value={p.id} />

@@ -8,9 +8,10 @@ const num = (s) => Number(String(s).replace(/[^0-9.]/g, '')) || 0;
 const pc = (x, d = 1) => (x * 100).toFixed(d) + '%';
 const mx = (x) => x.toFixed(3) + '×';
 
-export default function ReturnPlanner({ draws, asOf, daily, broker, targets, canSave, save, accountId, mca }) {
+// oneTime (an MCA product deal, funded once): only a payoff at a revised factor, for the whole advance.
+export default function ReturnPlanner({ draws, asOf, daily, broker, targets, canSave, save, accountId, mca, oneTime }) {
   const open = draws.filter((d) => d.R > 0.004);
-  const [scope, setScope] = useState('line'), [kind, setKind] = useState('payoff'), [discMode, setDiscMode] = useState('pct');
+  const [scope, setScope] = useState('line'), [kind, setKind] = useState(oneTime ? 'reprice' : 'payoff'), [discMode, setDiscMode] = useState('pct');
   const [discTxt, setDiscTxt] = useState('0'), [cashTxt, setCashTxt] = useState(''), [effect, setEffect] = useState('lower');
   const [t, setT] = useState(targets);
   // Broker commission: starts at the deal's broker; type your own to see what a commission does (nothing is saved)
@@ -44,16 +45,16 @@ export default function ReturnPlanner({ draws, asOf, daily, broker, targets, can
   if (!open.length) return <div className="sub">Nothing is owed on this account, so there's nothing to discount.</div>;
   const Row = ({ l, b, n, fmt = money, hint }) => <tr><td>{l}{hint && <div className="sub small">{hint}</div>}</td><td className="num">{b == null ? '' : fmt(b)}</td><td className="num"><b>{fmt(n)}</b></td></tr>;
   return (<div>
-    <div className="sub small">Try an offer before you make it: an early payoff discount, a bulk paydown from the client's cash, or a discount spread over the payments left. Figures are our share only, after broker commission and syndicators. Nothing is saved or shown to the client.</div>
+    <div className="sub small">{oneTime ? 'Early payoff at a revised factor rate: type the new factor and how many days they have to pay it off, and see the payoff amount and what it does to our return.' : 'Try an offer before you make it: an early payoff discount, a bulk paydown from the client\'s cash, or a discount spread over the payments left.'} Figures are our share only, after broker commission and syndicators. Nothing is saved or shown to the client.</div>
     <div className="f2" style={{ marginTop: 8 }}>
-      <div><label>Apply to</label><select value={scope} onChange={(e) => setScope(e.target.value)}><option value="line">Whole line ({open.length} open draw{open.length === 1 ? '' : 's'})</option>
+      {!oneTime && <><div><label>Apply to</label><select value={scope} onChange={(e) => setScope(e.target.value)}><option value="line">Whole line ({open.length} open draw{open.length === 1 ? '' : 's'})</option>
         {open.map((d) => <option key={d.id} value={d.id}>{d.label}: {money(d.R)} owed</option>)}</select></div>
       <div><label>Offer</label><select value={kind} onChange={(e) => setKind(e.target.value)}>
-        <option value="payoff">Pay off in full now</option><option value="bulk">Client pays a lump sum now (bulk paydown)</option><option value="spread">Keep paying: discount lowers the payments left</option><option value="reprice">Re-price: new factor or rate if paid off within a set number of days</option></select></div>
+        <option value="payoff">Pay off in full now</option><option value="bulk">Client pays a lump sum now (bulk paydown)</option><option value="spread">Keep paying: discount lowers the payments left</option><option value="reprice">Re-price: new factor or rate if paid off within a set number of days</option></select></div></>}
       {reprice ? <div><label>New {rpMode === 'factor' ? 'factor rate' : 'annual rate %'}</label><div className="row" style={{ gap: 6 }}>
         <input value={rpTxt} onChange={(e) => setRpTxt(e.target.value)} inputMode="decimal" placeholder={rpMode === 'factor' ? '1.17' : '40'} style={{ width: 120 }} />
-        <select value={rpMode} onChange={(e) => setRpMode(e.target.value)} style={{ width: 'auto' }}><option value="factor">factor</option><option value="rate">annual rate %</option></select></div>
-        <div className="sub small">{curF ? `This draw is at ${curF.toFixed(4)} now. ` : `Draws are at ${sel.map((d) => factorOf(d).toFixed(2)).join(', ')} now. `}Payments already made count toward the new total.</div>
+        {!oneTime && <select value={rpMode} onChange={(e) => setRpMode(e.target.value)} style={{ width: 'auto' }}><option value="factor">factor</option><option value="rate">annual rate %</option></select>}</div>
+        <div className="sub small">{curF ? `${oneTime ? 'This advance' : 'This draw'} is at ${curF.toFixed(4)} now. ` : `Draws are at ${sel.map((d) => factorOf(d).toFixed(2)).join(', ')} now. `}Payments already made count toward the new total.</div>
         <label style={{ marginTop: 6 }}>If paid off within</label><div className="row" style={{ gap: 6 }}>
           <input value={rpDays} onChange={(e) => setRpDays(e.target.value.replace(/\D/g, ''))} inputMode="numeric" style={{ width: 80 }} /><span>days of</span>
           <select value={rpFrom} onChange={(e) => setRpFrom(e.target.value)} style={{ width: 'auto' }}><option value="funded">the funding date</option><option value="today">today</option></select></div>
