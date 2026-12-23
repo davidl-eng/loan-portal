@@ -41,6 +41,7 @@ export default function LetterForm({ brands, d = {}, accountId }) {
       <div className="row" style={{ marginTop: 8, gap: 12, alignItems: 'center' }}>
         {L('Signed by (optional)', inp('signer', '', 'text', 'Authorized Account Manager'))}
         {accountId && <label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" name="save" value="1" defaultChecked /> File it under this deal’s Documents</label>}
+        {accountId && <label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" name="share" value="1" /> Merchant can see it</label>}
         <button className="btn">Create letter (opens PDF)</button>
       </div>
       <p className="sub small">The PDF opens in a new tab. Check it before sending. {kind === 'zbl' ? 'Only send a zero balance letter once the final payment has cleared.' : ''}</p>

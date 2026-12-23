@@ -517,9 +517,11 @@ export async function fillEntity(fd) {
 // Underwriting chooses which deal documents the merchant can open on their screen.
 export async function shareDealDoc(fd) {
   const { sb } = await staffOnly(); const id = String(fd.get('account_id') || '');
-  const { error } = await sb.from('account_docs').update({ shared: fd.get('shared') === 'yes' }).eq('id', fd.get('doc_id')).eq('account_id', id);
+  const on = fd.get('shared') === 'yes', doc = String(fd.get('doc_id') || '');
+  const { error } = await sb.from('account_docs').update({ shared: on }).eq('id', doc).eq('account_id', id);
   revalidatePath(`/admin/accounts/${id}`);
-  redirect(`/admin/accounts/${id}?${new URLSearchParams(error ? { err: error.message } : { ok: fd.get('shared') === 'yes' ? 'The merchant can now see that document.' : 'That document is now staff only.' })}#docs`);
+  // after a change, the Documents section opens with an Undo button (which puts it back the way it was)
+  redirect(`/admin/accounts/${id}?${new URLSearchParams(error ? { err: error.message } : fd.get('is_undo') ? { ok: 'Undone.' } : { undo_doc: doc, undo_was: on ? 'no' : 'yes' })}#docs-fold`);
 }
 
 // New money from underwriting: the draw confirmation is filled in from the deal (with any factor, payments or fee set here)

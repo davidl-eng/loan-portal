@@ -34,7 +34,7 @@ export async function POST(req) {
   if (accountId && fd.get('save')) {
     const path = `${accountId}/letters/${crypto.randomUUID()}.pdf`;
     const up = await sb.storage.from('deal-docs').upload(path, bytes, { contentType: 'application/pdf' });
-    if (!up.error) await sb.from('account_docs').insert({ account_id: accountId, kind: 'letter', file_path: path, file_name: name, uploaded_by: profile.email });
+    if (!up.error) await sb.from('account_docs').insert({ account_id: accountId, kind: 'letter', file_path: path, file_name: name, uploaded_by: profile.email, shared: !!fd.get('share') });
     revalidatePath(`/admin/accounts/${accountId}`);
   }
   return new NextResponse(bytes, { headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="${name}"` } });
