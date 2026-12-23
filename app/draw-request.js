@@ -36,7 +36,7 @@ export default function DrawRequest({ a, c, today, action, disabled, pending = [
       </label>
     </>}
     <label>Note (optional)</label><input name="note" maxLength={500} />
-    <div><button className="btn p" style={{ marginTop: 12 }} disabled={disabled || !d || !ok || name.trim().length < 3}>Confirm and send request</button></div>
+    <div><button className="btn p" style={{ marginTop: 12 }} disabled={disabled || !d || !ok || name.trim().length < 3}>Confirm and send request</button>{disabled && <div className="sub small" style={{ marginTop: 4 }}>This is the staff preview, so nothing can be sent from here. Sign in with the merchant's own login to send a request.</div>}</div>
     {pending.length > 0 && <div className="sub small" style={{ marginTop: 10 }}>Waiting for approval: {pending.map((x, i) => <span key={x.id}>{i ? ', ' : ''}{fmt(x.amount)}{x.confirmation ? <> (<a href={`/portal/confirmations/${x.id}`}>confirmation</a>)</> : ''}</span>)}</div>}
   </form>);
 }

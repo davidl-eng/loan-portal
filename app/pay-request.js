@@ -28,7 +28,7 @@ export default function PayRequest({ action, next, nextDate, pastDue, payoff, dr
       I authorize Trueline Capital to debit the bank account on file for this amount on or after the date above.</label>}
     {method !== 'ach_debit' && <div className="note small" style={{ marginTop: 8, whiteSpace: 'pre-wrap' }}>{instructions || 'We will email you our wire and ACH instructions. Always confirm them by phone before sending money.'}</div>}
     {payoff > 0 && purpose === 'payoff' && <div className="sub small" style={{ marginTop: 6 }}>Payoff figures change as payments clear. We'll confirm the exact amount before you send it.</div>}
-    <button className="btn p" style={{ marginTop: 12 }} disabled={disabled}>{method === 'ach_debit' ? 'Request the debit' : 'Let us know'}</button>
+    <button className="btn p" style={{ marginTop: 12 }} disabled={disabled}>{method === 'ach_debit' ? 'Request the debit' : 'Let us know'}</button>{disabled && <div className="sub small" style={{ marginTop: 4 }}>Staff preview: nothing is sent from here.</div>}
     {pending.length > 0 && <div className="sub small" style={{ marginTop: 10 }}>Waiting on our team: {pending.map((x) => `${money(x.amount)} on ${x.pay_date}`).join(', ')}</div>}
   </form>);
 }
