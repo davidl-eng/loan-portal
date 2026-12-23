@@ -32,6 +32,7 @@ export default function AccountFields({ a = {}, brands = [] }) {
       <div><label>Website</label><input name="website" defaultValue={a.website || ''} /></div>
       <div><label>Monthly revenue (stated)</label><Money name="monthly_revenue" defaultValue={a.monthlyRevenue ?? ''} /></div>
       <div><label>Amount requested</label><Money name="requested" defaultValue={a.requested ?? ''} /></div>
+      <div><label>Master agreement dated</label><input type="date" name="agreement_date" defaultValue={a.agreementDate || ''} /></div>
     </div>
     <h3 style={{ marginTop: 18 }}>Owners</h3>
     <div className="sub small">Name, title, ownership and contact only. Don't enter SSNs or dates of birth here.</div>

@@ -82,7 +82,7 @@ export default async function Account({ params, searchParams }) {
     {(pend.length > 0 || handled.length > 0) && <div className="card" style={{ marginTop: 16 }}><h2>Customer requests</h2>
       <table className="tight"><tbody>{pend.map((x) => <tr key={x.id}><td>{fdate(x.req_date)}</td>
         <td>{x.kind === 'payment' ? <><b>{{ wire: 'Wire coming', ach_push: 'ACH coming from client', ach_debit: 'Debit me by ACH' }[x.method]}</b><div className="sub small">{{ scheduled: 'Scheduled payment', pastdue: 'Past-due amount', paydown: 'Extra paydown', payoff: 'Full payoff' }[x.purpose] || ''}{x.pay_date ? ` · ${fdate(x.pay_date)}` : ''}{x.target && x.target !== 'prorata' ? ` · Draw #${a.draws.findIndex((d) => d.id === x.target) + 1} only` : ''}</div></> : x.kind}</td>
-        <td className="num">{money(x.amount)}</td><td>{x.note}</td>
+        <td className="num">{money(x.amount)}</td><td>{x.note}{x.confirmation && <div className="small"><Link href={`/admin/accounts/${a.id}/requests/${x.id}`}>{x.confirmation.kind === 'mca' ? 'Draw' : 'Loan'} confirmation {x.confirmation.number}</Link> · accepted by {x.confirmation.signed?.name}</div>}</td>
         <td className="nw"><form action={decideRequest} className="row" style={{ gap: 4 }}><Hidden /><input type="hidden" name="request_id" value={x.id} />
           {x.kind === 'payment' && x.method === 'ach_debit' ? <button name="decision" value="approved" className="btn s p">Approve &amp; queue the debit</button>
             : <button name="decision" value="approved" className="btn s">{x.kind === 'payment' ? 'Acknowledge' : 'Approve'}</button>}
@@ -90,7 +90,7 @@ export default async function Account({ params, searchParams }) {
       {pend.some((x) => x.kind === 'payment' && x.method !== 'ach_debit') && <div className="sub small">For a wire or client-sent ACH, record the payment under Record payment once the money arrives.</div>}
       {handled.length > 0 && <details className="fold" style={{ marginTop: 8 }}><summary className="small">Recently handled ({handled.length})</summary><table className="tight"><tbody>
         {handled.map((x) => <tr key={x.id}><td>{fdate(x.req_date)}</td><td>{x.kind === 'payment' ? { wire: 'Wire coming', ach_push: 'ACH from client', ach_debit: 'Debit by ACH' }[x.method] : x.kind}</td><td className="num">{money(x.amount)}</td>
-          <td><span className={'tag' + (x.status === 'approved' ? ' ok' : '')}>{x.status === 'approved' ? (x.payment_id ? 'Approved, debit queued' : 'Approved') : 'Declined'}</span> <span className="sub small">{fdate(String(x.decided_at).slice(0, 10))}</span></td>
+          <td>{x.confirmation && <Link className="small" href={`/admin/accounts/${a.id}/requests/${x.id}`}>Confirmation {x.confirmation.number}</Link>}</td><td><span className={'tag' + (x.status === 'approved' ? ' ok' : '')}>{x.status === 'approved' ? (x.payment_id ? 'Approved, debit queued' : 'Approved') : 'Declined'}</span> <span className="sub small">{fdate(String(x.decided_at).slice(0, 10))}</span></td>
           <td><form action={undoRequest}><Hidden /><input type="hidden" name="request_id" value={x.id} /><ConfirmButton className="btn s" message={'Undo this? The request goes back to waiting' + (x.payment_id ? ' and the queued debit is removed.' : '.')}>Undo</ConfirmButton></form></td></tr>)}</tbody></table></details>}</div>}
 
     <div className="card" style={{ marginTop: 16 }}><h2>{T(a, 'draw')}s</h2><DrawTable a={a} c={c} staff actions={drawActions} /></div>

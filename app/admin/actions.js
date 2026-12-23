@@ -36,7 +36,7 @@ function businessRow(fd) {
     email: t(`o${i}_email`), cell: t(`o${i}_cell`), address: t(`o${i}_address`) })).filter((o) => o.name);
   const ein = (t('ein') || '').replace(/\D/g, '');
   return { legal_name: t('legal_name'), dba: t('dba'), ein: ein.length === 9 ? ein.slice(0, 2) + '-' + ein.slice(2) : t('ein'), entity_type: t('entity_type'), industry: t('industry'),
-    start_date: isDate(fd.get('start_date')) ? fd.get('start_date') : null, address: t('address'), city: t('city'), state: t('state'), zip: t('zip'), website: t('website'),
+    start_date: isDate(fd.get('start_date')) ? fd.get('start_date') : null, agreement_date: isDate(fd.get('agreement_date')) ? fd.get('agreement_date') : null, address: t('address'), city: t('city'), state: t('state'), zip: t('zip'), website: t('website'),
     monthly_revenue: fd.get('monthly_revenue') ? n(fd.get('monthly_revenue')) || null : null, requested: fd.get('requested') ? n(fd.get('requested')) || null : null, owners };
 }
 const badAccount = (r) => !r.name || !(r.credit_limit > 0) || !(r.def_rate >= 0) || !(r.def_term > 0) || !(r.draw_fee_pct >= 0);

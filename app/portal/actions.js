@@ -5,6 +5,10 @@ import { notifyStaff } from '@/lib/notify';
 import { headers } from 'next/headers';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { stampSignatures, sha256hex } from '@/lib/contracts.mjs';
+import { createHash } from 'node:crypto';
+import { loadOne } from '@/lib/data';
+import { todayNY } from '@/lib/fmt';
+import { drawConfirmation } from '@/lib/drawconfirm.mjs';
 
 async function tellStaff(sb, profile, subject, lines) {
   const { data: a } = await sb.from('accounts').select('name,deal_id').eq('id', profile.account_id).single();
@@ -13,14 +17,29 @@ async function tellStaff(sb, profile, subject, lines) {
 }
 
 // Runs as the customer; the database only lets them add a pending request on their own account.
+// The draw confirmation is rebuilt here from the deal (not taken from the browser) and saved with the request,
+// with the typed name, login, time, IP, browser and a SHA-256 fingerprint of the exact text.
 export async function requestDraw(fd) {
   const { sb, profile } = await whoami();
   if (profile?.role !== 'customer' || !profile.account_id) redirect('/');
-  const amount = Number(String(fd.get('amount') || '').replace(/[$,\s]/g, ''));
+  const amount = Math.round(Number(String(fd.get('amount') || '').replace(/[$,\s]/g, '')) * 100) / 100;
   if (!(amount > 0)) redirect('/portal?err=Enter+an+amount');
-  const { error } = await sb.from('requests').insert({ account_id: profile.account_id, kind: 'draw', amount, note: String(fd.get('note') || '').slice(0, 500) || null });
-  if (!error) await tellStaff(sb, profile, `Draw request: $${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, [`Asked for a draw of $${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}.`, fd.get('note') ? `Note: ${String(fd.get('note')).slice(0, 500)}` : '']);
-  redirect('/portal?' + new URLSearchParams(error ? { err: error.message } : { ok: 'Request sent. Our team will review it and confirm.' }));
+  const name = String(fd.get('signer_name') || '').trim().slice(0, 100), title = String(fd.get('signer_title') || '').trim().slice(0, 80);
+  if (fd.get('confirm') !== 'yes' || name.length < 3) redirect('/portal?err=' + encodeURIComponent('Type your name and tick the box to confirm the draw confirmation.'));
+  const r = await loadOne(sb, profile.account_id);
+  if (!r || r.a.status !== 'active') redirect('/portal?err=' + encodeURIComponent('Draws are not available on this account right now.'));
+  if (amount > r.c.available + 0.004) redirect('/portal?err=' + encodeURIComponent(`That is more than the $${r.c.available.toLocaleString('en-US', { minimumFractionDigits: 2 })} available.`));
+  const today = todayNY(), doc = drawConfirmation(r.a, r.c, { amount, today, name, title });
+  const h = await headers();
+  const sha256 = createHash('sha256').update(JSON.stringify({ heading: doc.heading, intro: doc.intro, parts: doc.parts, ack: doc.ack, accept: doc.accept, footer: doc.footer || null })).digest('hex');
+  const confirmation = { ...doc, signed: { name, title, email: profile.email, at: new Date().toISOString(), ip: (h.get('x-forwarded-for') || '').split(',')[0].trim() || null, ua: (h.get('user-agent') || '').slice(0, 300), sha256 } };
+  const note = String(fd.get('note') || '').slice(0, 500) || null;
+  const { error } = await sb.from('requests').insert({ account_id: profile.account_id, kind: 'draw', amount, note, confirmation });
+  const m = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2 });
+  if (!error) await tellStaff(sb, profile, `Draw request: ${m(amount)}`, [`Asked for a draw of ${m(amount)} (${doc.kind === 'mca' ? 'Draw Confirmation' : 'Loan Confirmation'} ${doc.number}).`,
+    `Net funded ${m(doc.terms.net)} after ${m(doc.terms.fee + doc.terms.orig)} fees; adds ${m(doc.terms.pay)} ${doc.terms.freq}, new total ${m(doc.total)}.`,
+    `Confirmation accepted by ${name}${title ? ', ' + title : ''}.`, note ? `Note: ${note}` : '']);
+  redirect('/portal?' + new URLSearchParams(error ? { err: error.message } : { ok: `Request sent with your draw confirmation ${doc.number}. Our team will review it and confirm.` }));
 }
 
 export async function requestPaydown(fd) {

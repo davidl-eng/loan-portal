@@ -8,9 +8,10 @@ export const fmtMoney = (v) => { const s = withCommas(v); return s ? '$' + s : '
 const fmtPct = (v, dp) => { const s = clean(v); return s ? (dp != null ? Number(s).toFixed(dp) : s) + '%' : ''; };
 
 // $1,234.56 as you type.
-export function Money({ name, defaultValue, required, placeholder }) {
+export function Money({ name, defaultValue, required, placeholder, onValue }) {
   const [v, setV] = useState(defaultValue != null && defaultValue !== '' ? fmtMoney(Number(defaultValue).toFixed(2)) : '');
-  return <input name={name} inputMode="decimal" required={required} placeholder={placeholder} value={v} onChange={(e) => setV(fmtMoney(e.target.value))} />;
+  return <input name={name} inputMode="decimal" required={required} placeholder={placeholder} value={v}
+    onChange={(e) => { const f = fmtMoney(e.target.value); setV(f); onValue?.(Number(String(f).replace(/[$,\s]/g, '')) || 0); }} />;
 }
 
 // 6.00% — the % is added when you leave the box.
