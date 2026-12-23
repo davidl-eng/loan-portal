@@ -488,3 +488,27 @@ export async function createMca(fd) {
   if (r.error) back(data.id, { err: 'Deal created but the purchase was not recorded: ' + r.error.message });
   redirect(`/admin/accounts/${data.id}`);
 }
+
+// Fills a deal's blank merchant details from what was read off its application / signed agreement (fill-entity.js).
+// Only blank fields change; only business and owner contact details are accepted (never SSN, birth date or ID numbers).
+const ENTITY_KEYS = ['legal_name', 'dba', 'ein', 'entity_type', 'industry', 'start_date', 'address', 'city', 'state', 'zip', 'website', 'monthly_revenue'];
+export async function fillEntity(fd) {
+  const { sb } = await staffOnly(); const id = String(fd.get('account_id') || '');
+  let d; try { d = JSON.parse(String(fd.get('data') || '{}')); } catch { back(id, { err: 'Could not read the details.' }); }
+  const { data: acc } = await sb.from('accounts').select(ENTITY_KEYS.join(',') + ',owners').eq('id', id).single();
+  if (!acc) back(id, { err: 'Deal not found.' });
+  const row = {}, s = (v, m = 160) => String(v ?? '').trim().slice(0, m);
+  for (const k of ENTITY_KEYS) {
+    const v = d.fields?.[k]; if (v == null || v === '' || (acc[k] != null && acc[k] !== '')) continue;
+    if (k === 'monthly_revenue') { const x = n(v); if (x > 0) row[k] = x; }
+    else if (k === 'start_date') { if (isDate(v)) row[k] = v; }
+    else row[k] = s(v);
+  }
+  if (!(acc.owners || []).length && Array.isArray(d.owners) && d.owners.length)
+    row.owners = d.owners.slice(0, 2).filter((o) => o?.name).map((o) => ({ name: s(o.name, 100), title: s(o.title, 80) || null, ownership: Number(o.ownership) || null,
+      email: s(o.email, 120) || null, cell: s(o.cell, 40) || null, address: s(o.address, 200) || null }));
+  if (!Object.keys(row).length) back(id, { ok: 'Nothing to fill: those fields already have details.' });
+  const { error } = await sb.from('accounts').update(row).eq('id', id);
+  revalidatePath(`/admin/accounts/${id}`);
+  back(id, error ? { err: error.message } : { ok: `Filled ${Object.keys(row).length} merchant detail${Object.keys(row).length === 1 ? '' : 's'} from the documents on file.` });
+}

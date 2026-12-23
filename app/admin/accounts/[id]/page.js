@@ -1,5 +1,6 @@
 import PaydownFields from './paydown-fields';
 import Link from 'next/link';
+import FillEntity from './fill-entity';
 import { notFound } from 'next/navigation';
 import { staffOnly } from '../../guard';
 import { loadOne, loadBrands } from '@/lib/data';
@@ -8,7 +9,7 @@ import { money, fdate, pct, todayNY } from '@/lib/fmt';
 import { factorFromRate } from '@/lib/rates';
 import PaydownCalc from '@/app/paydown-calc';
 import { Kpi, DrawTable, PaymentTable, DrawLedger } from '@/app/components';
-import { addDraw, addPayment, addFee, setPaymentStatus, markDisbursed, setStatus, decideRequest, deleteFee, createOffer, cancelOffer, applyOffer, undoOffer, undoRequest } from '../../actions';
+import { addDraw, addPayment, addFee, setPaymentStatus, markDisbursed, setStatus, decideRequest, deleteFee, createOffer, cancelOffer, applyOffer, undoOffer, undoRequest, fillEntity } from '../../actions';
 import { Money, Pct, RateTermFactor, ConfirmButton } from '@/app/inputs';
 import BankCard from './bank';
 import SyndicationCard from './syndication';
@@ -29,7 +30,8 @@ const Fold = ({ title, sub, id, children }) => <details className="card fold" id
 export default async function Account({ params, searchParams }) {
   const { id } = await params; const q = await searchParams;
   const { sb, profile } = await staffOnly();
-  const [r, brands, mrules] = await Promise.all([loadOne(sb, id), loadBrands(sb), sb.from('monitor_rules').select('rules').eq('id', 1).maybeSingle()]);
+  const [r, brands, mrules, srcDocs] = await Promise.all([loadOne(sb, id), loadBrands(sb), sb.from('monitor_rules').select('rules').eq('id', 1).maybeSingle(),
+    sb.from('account_docs').select('id,kind,file_path').eq('account_id', id).in('kind', ['application', 'agreement']).order('created_at')]);
   if (!r) notFound();
   const { a, c, requests, offers } = r; const today = todayNY();
   const Hidden = () => <input type="hidden" name="account_id" value={a.id} />;
@@ -54,6 +56,9 @@ export default async function Account({ params, searchParams }) {
     <div className="row"><div>
       <h1>{a.name} <span className="mono sub small">{a.dealId}</span> <span className="tag b" style={{ verticalAlign: 'middle' }}>{brands.find((b) => b.code === a.brand)?.name || a.brand}</span></h1>
       <div className="sub">{a.mode === 'mca' ? 'MCA documents' : 'Loan documents'} · {[a.contact, a.email, a.phone && 'Business ' + a.phone, a.cell && 'Cell ' + a.cell].filter(Boolean).join(' · ') || 'No contact details'}</div>
+      {(() => { const missing = [!a.legalName && 'legal_name', !a.entityType && 'entity_type', !a.ein && 'ein', !a.address && 'address', !a.city && 'city', !a.state && 'state', !a.zip && 'zip', !(a.owners || []).length && 'owners'].filter(Boolean);
+        const docs = [...(srcDocs.data || []).filter((d) => d.kind === 'application'), ...(srcDocs.data || []).filter((d) => d.kind === 'agreement')];
+        return missing.length > 0 && docs.length > 0 ? <FillEntity accountId={a.id} docs={docs} missing={missing} action={fillEntity} /> : null; })()}
       <div className="sub small">{freqOf(a) === 'daily' ? 'Payments every business day' : 'Payments every ' + DAYS[a.payDay]} · {a.evergreen ? 'Evergreen line' : a.expires ? 'Line expires ' + fdate(a.expires) : 'No expiration set'}</div>
     </div><span className="sp" />
       <Link className="btn" href={`/admin/accounts/${a.id}/edit`}>Edit account &amp; terms</Link>
