@@ -27,7 +27,7 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
       <Kpi l={T(a, 'next')} v={c.nextDate ? money(c.nextAmt) : '—'} s={c.nextDate ? fdate(c.nextDate) : ''} />
       <Kpi l={T(a, 'paidToDate')} v={money(paid)} />
     </div>
-    {offers.filter((o) => ['offered', 'accepted'].includes(o.status)).map((o) => <OfferCard key={o.id} o={o} mode={a.mode} drawIds={a.draws.map((d) => d.id)} owed={Object.fromEntries(a.draws.map((d) => [d.id, c.perDraw[d.id].remaining]))} owedAll={c.remaining} action={actions?.acceptOffer} />)}
+    {offers.filter((o) => ['offered', 'accepted'].includes(o.status)).map((o) => <OfferCard key={o.id} o={o} mode={a.mode} oneTime={a.product === 'mca'} drawIds={a.draws.map((d) => d.id)} owed={Object.fromEntries(a.draws.map((d) => [d.id, c.perDraw[d.id].remaining]))} owedAll={c.remaining} action={actions?.acceptOffer} />)}
     {toConfirm.map((x) => <ConfirmOffer key={x.id} id={x.id} doc={x.doc} note={x.note} merchant={a.legalName || a.name} action={actions?.confirmDraw} disabled={!actions?.confirmDraw} />)}
     <div className="grid g2" style={{ alignItems: 'start' }}>
     {a.product !== 'mca' && a.status === 'active' && <DrawRequest a={drawTermsOf(a)} c={{ available: c.available, weeklyNow: c.weeklyNow }} today={todayNY()} action={actions?.requestDraw} disabled={!actions} label={T(a, 'reqDraw')}

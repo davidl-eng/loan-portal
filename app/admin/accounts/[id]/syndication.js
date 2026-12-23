@@ -33,25 +33,26 @@ export default async function SyndicationCard({ sb, r, canEdit }) {
   const sum = (k) => inv.reduce((t, x) => t + x.L.totals[k], 0), z = (x) => (Math.abs(x) < 0.005 ? 0 : x);
   const collectedAll = draws.reduce((t, d) => t + d.collected, 0);
 
+  const M = a.product === 'mca';
   return (<div className="card" id="syndication"><h2>Broker &amp; syndication</h2>
     <h3 style={{ marginTop: 12 }}>Brokers</h3>
     {brokerRows.length === 0 ? <div className="sub">Direct (no broker).</div>
-      : <div style={{ overflowX: 'auto' }}><table className="tight"><thead><tr><th>Broker</th><th>Paid on</th><th className="num">Upfront</th><th className="num">Trailing</th><th className="num">Upfront commission</th><th className="num">Trailing earned</th><th /></tr></thead><tbody>
+      : <div style={{ overflowX: 'auto' }}><table className="tight"><thead><tr><th>Broker</th><th>Paid on</th><th className="num">Upfront</th>{!M && <th className="num">Trailing</th>}<th className="num">Upfront commission</th>{!M && <th className="num">Trailing earned</th>}<th /></tr></thead><tbody>
         {brokerRows.map((x) => <tr key={x.id}>
           <td><Link href={`/admin/syndication?tab=brokers&broker=${x.brokerId}`}>{B[x.brokerId]?.name || 'Unknown broker'}</Link></td>
-          <td>{x.drawId ? drawLabel(x.drawId) : x.onLimit ? `Line amount (${money(a.limit)}), with the first draw` : 'Whole line (each draw)'}</td>
-          <td className="num">{pc(x.up)}</td><td className="num">{pc(x.tr)}</td><td className="num">{money(x.comm)}</td><td className="num">{money(x.trailing)}</td>
+          <td>{M ? 'The advance' : x.drawId ? drawLabel(x.drawId) : x.onLimit ? `Line amount (${money(a.limit)}), with the first draw` : 'Whole line (each draw)'}</td>
+          <td className="num">{pc(x.up)}</td>{!M && <td className="num">{pc(x.tr)}</td>}<td className="num">{money(x.comm)}</td>{!M && <td className="num">{money(x.trailing)}</td>}
           <td>{canEdit && <form action={removeDealBroker}><H /><input type="hidden" name="deal_broker_id" value={x.id} /><ConfirmButton className="btn s d" message={`Remove ${B[x.brokerId]?.name || 'this broker'} from ${x.drawId ? 'this draw' : 'this deal'}? Their commission stops counting from now on.`}>Remove</ConfirmButton></form>}</td></tr>)}
       </tbody></table></div>}
     {canEdit && (brokers || []).length > 0 && <details style={{ marginTop: 8 }}><summary className="small">Add a broker</summary>
       <form action={addDealBroker} className="row" style={{ gap: 8, alignItems: 'end', marginTop: 8, flexWrap: 'wrap' }}><H />
-        <div><label>Broker</label><select name="broker_id" required style={{ width: 'auto' }}>{brokers.filter((b) => b.active !== false).map((b) => <option key={b.id} value={b.id}>{b.name} ({pc(b.upfront_pct)} upfront, {pc(b.trailing_pct)} trailing)</option>)}</select></div>
-        <div><label>Paid on</label><select name="draw_id" style={{ width: 'auto' }}><option value="">Whole line (every draw, incl. future)</option>{a.draws.map((d, i) => <option key={d.id} value={d.id}>Draw #{i + 1} only · {fdate(d.date)} · {money(d.amount)}</option>)}</select></div>
+        <div><label>Broker</label><select name="broker_id" required style={{ width: 'auto' }}>{brokers.filter((b) => b.active !== false).map((b) => <option key={b.id} value={b.id}>{b.name} ({pc(b.upfront_pct)} upfront{M ? '' : `, ${pc(b.trailing_pct)} trailing`})</option>)}</select></div>
+        {M ? <input type="hidden" name="trailing" value="0" /> : <><div><label>Paid on</label><select name="draw_id" style={{ width: 'auto' }}><option value="">Whole line (every draw, incl. future)</option>{a.draws.map((d, i) => <option key={d.id} value={d.id}>Draw #{i + 1} only · {fdate(d.date)} · {money(d.amount)}</option>)}</select></div>
         <div><label>Upfront commission on</label><select name="basis" style={{ width: 'auto' }}><option value="draws">Each draw funded</option><option value="limit">Total line amount ({money(a.limit)}), once</option></select></div>
         <div><label>Upfront %</label><Pct name="upfront" placeholder="standard" /></div>
-        <div><label>Trailing %</label><Pct name="trailing" placeholder="standard" /></div>
+        <div><label>Trailing %</label><Pct name="trailing" placeholder="standard" /></div></>}
         <button className="btn">Add</button></form>
-      <div className="sub small" style={{ marginTop: 6 }}>Several brokers can share a deal. A broker on the whole line is paid on every draw, including future ones; on one draw, only that draw. If the same broker is on both, that draw's rates win. Blank rates use the broker's standard ones.</div></details>}
+      <div className="sub small" style={{ marginTop: 6 }}>{M ? 'Several brokers can share a deal. Upfront commission is a % of the advance, paid at funding; MCA advances have no trailing commission. Blank uses the broker\'s standard rate.' : <>Several brokers can share a deal. A broker on the whole line is paid on every draw, including future ones; on one draw, only that draw. If the same broker is on both, that draw's rates win. Blank rates use the broker's standard ones.</>}</div></details>}
     {!brokers?.length && <div className="sub small">Add brokers under Syndication first.</div>}
 
     <h3 style={{ marginTop: 18 }}>Syndicators</h3>
