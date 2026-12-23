@@ -70,3 +70,21 @@ test('labels in columns with values underneath; heading between; nearest column 
   assert.equal(r.owners[0].name, 'Joe Sample'); assert.equal(r.owners[0].address, '1 Knoll St, Tampa, FL 33612'); assert.equal(r.owners[0].ownership, 100);
   assert.ok(!JSON.stringify(r).includes('6789') && !JSON.stringify(r).includes('1990'));
 });
+
+test('colon-less application with a broker header and side-by-side owner columns', async () => {
+  const { pairsFromRows, mapApplication } = await import('../lib/appparse.mjs');
+  const row = (...segs) => ({ segs: segs.map(([x, s]) => ({ x, s })) });
+  const rows = [row([36, 'Account Executive: Jane Rep']), row([36, 'Email: rep@samplebroker.com']), row([36, 'Tel: (800) 555-0100']),
+    row([200, 'BUSINESS INFORMATION']), row([36, 'Legal Name Sample Wiring LLC'], [300, 'Phone']), row([36, 'DBA'], [300, 'Fax']),
+    row([36, 'Federal Tax ID 12-3456789'], [300, 'Email na']), row([36, 'Industry'], [120, 'Electrician'], [300, 'Address12 Main St']),
+    row([36, 'City Sampletown'], [200, 'State TX'], [300, 'Zip77777']), row([36, 'PRIMARY OWNER'], [300, 'SECONDARY OWNER']),
+    row([36, 'First NameJane'], [150, 'Last NameDoe'], [300, 'First NameJohn'], [400, 'Last NameRoe']), row([36, '% Ownership 60'], [300, '% Ownership 40']),
+    row([36, 'Street Address1 Elm St'], [300, 'Street Address2 Oak St'])];
+  const r = mapApplication(pairsFromRows(rows));
+  assert.equal(r.fields.legal_name, 'Sample Wiring LLC');
+  assert.equal(r.fields.ein, '12-3456789');
+  assert.equal(r.fields.industry, 'Electrician');
+  assert.equal(r.fields.address, '12 Main St');
+  assert.ok(!r.fields.dba && !r.fields.email && !r.fields.phone, 'no broker details or label bleed');
+  assert.deepEqual(r.owners.map((o) => [o.name, o.ownership, o.address]), [['Jane Doe', 60, '1 Elm St'], ['John Roe', 40, '2 Oak St']]);
+});
