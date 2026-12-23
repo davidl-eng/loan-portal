@@ -5,8 +5,10 @@ const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/
 const plus = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 // One form for all three letters. With a deal (accountId), the facts are filled from it and the letter can be filed under Documents.
-export default function LetterForm({ brands, d = {}, accountId }) {
+export default function LetterForm({ brands, d = {}, accountId, deals }) {
   const [kind, setKind] = useState(d.kind || 'zbl');
+  const [pick, setPick] = useState('');
+  const filing = accountId || pick;
   const L = (t, el) => <div><label>{t}</label>{el}</div>;
   const inp = (name, def, type = 'text', ph) => <input name={name} type={type} defaultValue={def ?? ''} placeholder={ph} />;
   return (
@@ -40,8 +42,9 @@ export default function LetterForm({ brands, d = {}, accountId }) {
       </div>}
       <div className="row" style={{ marginTop: 8, gap: 12, alignItems: 'center' }}>
         {L('Signed by (optional)', inp('signer', '', 'text', 'Authorized Account Manager'))}
-        {accountId && <label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" name="save" value="1" defaultChecked /> File it under this deal’s Documents</label>}
-        {accountId && <label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" name="share" value="1" /> Merchant can see it</label>}
+        {!accountId && deals?.length > 0 && L('File under a deal (optional)', <select name="account_id" value={pick} onChange={(e) => setPick(e.target.value)}><option value="">Don’t file it</option>{deals.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>)}
+        {filing && <label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" name="save" value="1" defaultChecked /> File it under this deal’s Documents</label>}
+        {filing && <label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" name="share" value="1" /> Merchant can see it</label>}
         <button className="btn">Create letter (opens PDF)</button>
       </div>
       <p className="sub small">The PDF opens in a new tab. Check it before sending. {kind === 'zbl' ? 'Only send a zero balance letter once the final payment has cleared.' : ''}</p>
