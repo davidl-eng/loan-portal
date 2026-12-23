@@ -12,7 +12,7 @@ export const drawTermsOf = (a) => ({ mode: a.mode, name: a.name, legalName: a.le
   drawFeePct: a.drawFeePct, origPct: a.origPct, limit: a.limit, nsfFee: a.nsfFee, monthlyRevenue: a.monthlyRevenue, draws: a.draws.map((d) => ({ factor: d.factor || 0 })) });
 
 // The customer's screen. Staff previews pass no actions, so nothing can be sent from a preview.
-export default function CustomerView({ a, c, requests = [], offers = [], q = {}, actions, instructions }) {
+export default function CustomerView({ a, c, requests = [], offers = [], q = {}, actions, instructions, docs = [] }) {
   const disc = a.payments.filter((p) => p.method === 'Discount' && p.status === 'cleared').reduce((t, p) => t + p.amount, 0);
   const paid = c.prinPaid + c.intPaid + c.feesPaid - disc;   // discounts aren't money paid
   const open = requests.filter((x) => x.status === 'pending');
@@ -40,6 +40,13 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
     {c.payoff > 0.004 && <details className="card fold" style={{ marginTop: 16 }}>
       <summary><h2 style={{ display: 'inline' }}>Paydown calculator</h2> <span className="sub small">See how an extra payment would lower your {freqWord(a)} payment</span></summary>
       <div style={{ marginTop: 12 }}><PaydownCalc a={a} asOf={todayNY()} requestAction={actions && a.status !== 'closed' ? actions.requestPaydown : null} /></div></details>}
+    {(() => { const conf = requests.filter((x) => x.confirmation).map((x) => ({ id: 'r' + x.id, date: x.req_date, title: `${x.confirmation.kind === 'mca' ? 'Draw' : 'Loan'} Confirmation ${x.confirmation.number} · ${money(x.amount)}`,
+        type: x.status === 'approved' ? 'Accepted with draw request' : x.status === 'declined' ? 'Draw request declined' : 'Draw request waiting for approval', url: actions ? `/portal/confirmations/${x.id}` : `/admin/accounts/${a.id}/requests/${x.id}` }));
+      const all = [...docs, ...conf].sort((p, q2) => (p.date < q2.date ? 1 : -1));
+      return <div className="card" style={{ marginTop: 16 }}><h2>My documents</h2>
+        {all.length === 0 ? <div className="sub small">Your agreement, draw confirmations, addendums and letters will appear here.</div>
+          : <table className="tight"><tbody>{all.map((d) => <tr key={d.id}><td className="nw">{fdate(d.date)}</td><td>{d.url ? <a href={d.url} target="_blank" rel="noreferrer">{d.title}</a> : d.title}</td><td className="sub small">{d.type}</td></tr>)}</tbody></table>}
+      </div>; })()}
     <div className="disc">{T(a, 'disclosure')}</div>
   </>);
 }
