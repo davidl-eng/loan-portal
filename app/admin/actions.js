@@ -43,6 +43,32 @@ function businessRow(fd) {
     start_date: isDate(fd.get('start_date')) ? fd.get('start_date') : null, agreement_date: isDate(fd.get('agreement_date')) ? fd.get('agreement_date') : null, address: t('address'), city: t('city'), state: t('state'), zip: t('zip'), website: t('website'),
     monthly_revenue: fd.get('monthly_revenue') ? n(fd.get('monthly_revenue')) || null : null, requested: fd.get('requested') ? n(fd.get('requested')) || null : null, owners };
 }
+
+// What a new deal brings from its intake: the PDFs dropped on the form (application, background report, signed contract,
+// already uploaded from the browser), cross-collateral entities read off a background report, and the contract's ACH account.
+async function attachDocs(sb, w, id, fd) {
+  const paths = fd.getAll('doc_path').map(String), names = fd.getAll('doc_name').map(String), kinds = fd.getAll('doc_kind').map(String);
+  const docs = paths.map((p, i) => ({ account_id: id, kind: ['agreement', 'background'].includes(kinds[i]) ? kinds[i] : 'application', file_path: p, file_name: (names[i] || 'Document.pdf').slice(0, 120), uploaded_by: w.user.email }))
+    .filter((d) => /^intake\/[\w.-]+$/.test(d.file_path));
+  if (docs.length) await sb.from('account_docs').insert(docs);
+  let list = []; try { list = JSON.parse(String(fd.get('cross_entities') || '[]')); } catch { list = []; }
+  const seen = new Set(), s = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const ents = (Array.isArray(list) ? list : []).map((e) => ({ name: s(e?.name, 120), status: s(e?.status, 30), state: s(e?.state, 30), type: s(e?.type, 60) }))
+    .filter((e) => e.name && !seen.has(e.name.toUpperCase()) && seen.add(e.name.toUpperCase())).slice(0, 40);
+  const orgState = s(fd.get('org_state'), 40);
+  if (ents.length || orgState) await sb.from('accounts').update({ ...(ents.length ? { cross_entities: ents } : {}), ...(orgState ? { org_state: orgState } : {}) }).eq('id', id);
+}
+async function saveIntakeBank(sb, w, id, fd, notes) {
+  // ACH bank account from the contract: owner or accounting only, same checks as the bank account form.
+  if (fd.get('save_bank') && ['owner', 'accounting'].includes(w.profile?.role)) {
+    const routing = String(fd.get('bank_routing') || '').replace(/\D/g, ''), num = String(fd.get('bank_account') || '').trim();
+    if (abaOk(routing) && /^[0-9A-Za-z-]{2,17}$/.test(num)) {
+      const r = await sb.from('bank_accounts').insert({ account_id: id, holder: String(fd.get('bank_holder') || '').trim() || null, bank_name: String(fd.get('bank_name') || '').trim() || null,
+        routing, account_number: num, acct_type: fd.get('bank_type') === 'savings' ? 'savings' : 'checking' });
+      if (r.error) notes.push('Bank account not saved: ' + r.error.message);
+    } else notes.push('Bank account not saved: the routing or account number did not pass the checks.');
+  }
+}
 const badAccount = (r) => !r.name || !(r.credit_limit > 0) || !(r.def_rate >= 0) || !(r.def_term > 0) || !(r.draw_fee_pct >= 0);
 
 export async function createAccount(fd) {
@@ -51,12 +77,8 @@ export async function createAccount(fd) {
   if (badAccount(row)) redirect('/admin/accounts/new?err=Check+the+name,+line,+rate,+term+and+fee');
   const { data, error } = await sb.from('accounts').insert(row).select('id').single();
   if (error) redirect('/admin/accounts/new?err=' + encodeURIComponent(error.message));
-  // PDFs dropped on the form (application, signed contract) were already uploaded from the browser: attach them to the new deal.
   const w = await staffOnly(), notes = [];
-  const paths = fd.getAll('doc_path').map(String), names = fd.getAll('doc_name').map(String), kinds = fd.getAll('doc_kind').map(String);
-  const docs = paths.map((p, i) => ({ account_id: data.id, kind: kinds[i] === 'agreement' ? 'agreement' : 'application', file_path: p, file_name: (names[i] || 'Document.pdf').slice(0, 120), uploaded_by: w.user.email }))
-    .filter((d) => /^intake\/[\w.-]+$/.test(d.file_path));
-  if (docs.length) await sb.from('account_docs').insert(docs);
+  await attachDocs(sb, w, data.id, fd);
   // First draw from the loan confirmation, on the account's own terms.
   if (fd.get('first_draw')) {
     const amount = n(fd.get('draw_amount')), date = String(fd.get('draw_date') || '');
@@ -65,15 +87,7 @@ export async function createAccount(fd) {
       if (r.error) notes.push('First draw not recorded: ' + r.error.message);
     } else notes.push('First draw not recorded: its amount or date did not fit the credit line.');
   }
-  // ACH bank account from the contract: owner or accounting only, same checks as the bank account form.
-  if (fd.get('save_bank') && ['owner', 'accounting'].includes(w.profile?.role)) {
-    const routing = String(fd.get('bank_routing') || '').replace(/\D/g, ''), num = String(fd.get('bank_account') || '').trim();
-    if (abaOk(routing) && /^[0-9A-Za-z-]{2,17}$/.test(num)) {
-      const r = await sb.from('bank_accounts').insert({ account_id: data.id, holder: String(fd.get('bank_holder') || '').trim() || null, bank_name: String(fd.get('bank_name') || '').trim() || null,
-        routing, account_number: num, acct_type: fd.get('bank_type') === 'savings' ? 'savings' : 'checking' });
-      if (r.error) notes.push('Bank account not saved: ' + r.error.message);
-    } else notes.push('Bank account not saved: the routing or account number did not pass the checks.');
-  }
+  await saveIntakeBank(sb, w, data.id, fd, notes);
   if (notes.length) back(data.id, { err: notes.join(' ') });
   redirect(`/admin/accounts/${data.id}#contracts`);   // a new deal opens on its contract step
 }
@@ -523,6 +537,10 @@ export async function createMca(fd) {
   if (error) bad(error.message);
   const r = await sb.from('draws').insert({ account_id: data.id, draw_date: date, amount, rate: 0, term: count, fee_pct: fee, factor, pay_amount: pay, note: 'MCA purchase' });
   if (r.error) back(data.id, { err: 'Deal created but the purchase was not recorded: ' + r.error.message });
+  const w = await staffOnly(), notes = [];
+  await attachDocs(sb, w, data.id, fd);
+  await saveIntakeBank(sb, w, data.id, fd, notes);
+  if (notes.length) back(data.id, { err: notes.join(' ') });
   redirect(`/admin/accounts/${data.id}#contracts`);   // a new deal opens on its contract step
 }
 

@@ -2,8 +2,9 @@ import { DAYS } from '@/lib/engine.mjs';
 import { Money, Pct, FreqTerms, Evergreen } from '@/app/inputs';
 
 // Shared by "New account" and "Edit terms". `a` is an engine-shaped account, or empty for a new one.
-export default function AccountFields({ a = {}, brands = [] }) {
-  const isNew = !a.id;
+// On a new deal, `docs`/`onDocs` let the Documents choice include a regular MCA (one-time advance), which swaps the line fields for the advance's.
+export default function AccountFields({ a = {}, brands = [], docs, onDocs }) {
+  const isNew = !a.id, adv = docs === 'advance';
   return (<>
     <label>Business name</label><input name="name" required defaultValue={a.name || ''} />
     <div className="f2">
@@ -15,10 +16,14 @@ export default function AccountFields({ a = {}, brands = [] }) {
       <div><label>Business phone</label><input name="phone" type="tel" autoComplete="off" defaultValue={a.phone || ''} /></div>
       <div><label>Cell phone</label><input name="cell" type="tel" autoComplete="off" defaultValue={a.cell || ''} /></div>
       <div><label>Underwriter email (gets this deal's bounces)</label><input name="underwriter_email" type="email" placeholder="optional" defaultValue={a.underwriterEmail || ''} /></div>
-      <div><label>Documents</label><select name="mode" defaultValue={a.mode || 'loan'}>
-        <option value="loan">Loan (Master Business Line of Credit)</option><option value="mca">MCA (MCA line of credit)</option></select></div>
-      <div><label>Credit line</label><Money name="limit" required defaultValue={a.limit} /></div>
-      <Evergreen evergreen={a.evergreen} expires={a.expires} />
+      <div><label>Documents</label>{onDocs
+        ? <select name="mode" value={docs} onChange={(e) => onDocs(e.target.value)}>
+          <option value="loan">Line of credit: loan documents (Master Business Line of Credit)</option><option value="mca">Line of credit: MCA documents (MCA line of credit)</option>
+          <option value="advance">Regular MCA: one-time advance (revenue purchase agreement)</option></select>
+        : <select name="mode" defaultValue={a.mode || 'loan'}>
+          <option value="loan">Loan (Master Business Line of Credit)</option><option value="mca">MCA (MCA line of credit)</option></select>}</div>
+      {!adv && <><div><label>Credit line</label><Money name="limit" required defaultValue={a.limit} /></div>
+      <Evergreen evergreen={a.evergreen} expires={a.expires} /></>}
     </div>
     <h3 style={{ marginTop: 18 }}>Business details</h3>
     <div className="f2">
@@ -41,6 +46,18 @@ export default function AccountFields({ a = {}, brands = [] }) {
       <div className="f2" style={{ gap: 8 }}><div><label>Title</label><input name={`o${i}_title`} defaultValue={o.title || ''} /></div><div><label>Ownership %</label><input name={`o${i}_ownership`} inputMode="decimal" defaultValue={o.ownership ?? ''} /></div></div>
       <div><label>Email</label><input name={`o${i}_email`} type="email" defaultValue={o.email || ''} /></div><div><label>Cell</label><input name={`o${i}_cell`} type="tel" defaultValue={o.cell || ''} /></div>
       <div style={{ gridColumn: '1 / -1' }}><label>Home address</label><input name={`o${i}_address`} defaultValue={o.address || ''} /></div></div>; })}
+    {adv ? <><h3 style={{ marginTop: 18 }}>Advance</h3>
+    <div className="f2">
+      <div><label>Purchase price (funded amount)</label><Money name="amount" required defaultValue={a.amount ?? a.limit} /></div>
+      <div><label>Factor rate</label><input name="factor" inputMode="decimal" placeholder="1.35" required defaultValue={a.factor ?? ''} /></div>
+      <div><label>Remittance per payment</label><Money name="pay_amount" required defaultValue={a.payAmt} /></div>
+      <div><label>Remittance schedule</label><select name="pay_freq" defaultValue={a.payFreq || 'daily'}><option value="daily">Daily (business days)</option><option value="weekly">Weekly</option></select></div>
+      <div><label>Weekly payment day (weekly only)</label><select name="pay_day" defaultValue={String(a.payDay ?? 1)}>{DAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></div>
+      <div><label>Funded date</label><input name="funded" type="date" required defaultValue={a.funded || ''} /></div>
+      <div><label>Fee withheld at funding (% of purchase price)</label><Pct name="fee" defaultValue={((a.drawFeePct ?? 0) * 100).toFixed(2)} /></div>
+      <div><label>Returned payment fee</label><Money name="nsf" defaultValue={a.nsfFee ?? 35} /></div>
+    </div>
+    <div className="sub small" style={{ marginTop: 6 }}>The purchased amount (RTR) is the purchase price × factor. Remittances start the business day after funding (weekly: the next payment day) and run until the RTR is collected.</div></> : <>
     <h3 style={{ marginTop: 18 }}>Payments and default terms for each draw</h3>
     {!isNew && <div className="sub small">Changing these affects future draws only. Edit a past draw from its row on the account page.</div>}
     <div className="f2">
@@ -50,6 +67,6 @@ export default function AccountFields({ a = {}, brands = [] }) {
       <div><label>Returned payment fee</label><Money name="nsf" defaultValue={a.nsfFee ?? 35} /></div>
       <div><label>Early payoff discount %</label><Pct name="epd" defaultValue={((a.epd ?? 0) * 100).toFixed(2)} />
         <div className="sub small">Share of the unpaid interest/discount waived on payoff. 0% = full RTR owed.</div></div>
-    </div>
+    </div></>}
   </>);
 }

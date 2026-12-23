@@ -6,10 +6,12 @@ import { contractTerms, isContract } from '@/lib/contractparse.mjs';
 import { pdfLines } from '@/lib/pdftext';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { money } from '@/lib/fmt';
+import { isClear, findClearEntities, normEntity } from '@/lib/bgparse.mjs';
 
 const LABELS = { legal_name: 'Legal name', dba: 'DBA', ein: 'Tax ID (EIN)', entity_type: 'Entity type', industry: 'Industry', start_date: 'Business started', address: 'Address', city: 'City', state: 'State', zip: 'ZIP',
   website: 'Website', email: 'Business email', phone: 'Business phone', cell: 'Cell', monthly_revenue: 'Monthly revenue', annual_revenue: 'Annual revenue', requested: 'Amount requested' };
 const pct = (x) => (x * 100).toFixed(2).replace(/\.00$/, '') + '%';
+const r0 = (lines) => { const t = lines.join(' '); return /purchase price|purchased amount/i.test(t) && !/line of credit|draw request|additional (?:future )?receipts/i.test(t); };
 const BIZ = ['name', 'legalName', 'dba', 'ein', 'email', 'phone', 'cell', 'contact'];
 
 // What the contract filled, in words, for the green box. Bank numbers are shown masked.
@@ -32,9 +34,14 @@ function termsFound(r) {
 }
 
 // New account: drop the application and/or the signed contract (PDF). Everything is read on this computer; the PDFs are stored on the deal.
-export default function IntakeForm({ brands, action, canBank }) {
+export default function IntakeForm({ brands, action, mcaAction, canBank, initialDocs = 'loan' }) {
   const [a, setA] = useState({}), [ver, setVer] = useState(0), [msgs, setMsgs] = useState([]), [busy, setBusy] = useState(false), [docs, setDocs] = useState([]);
-  const [draw, setDraw] = useState(null), [bank, setBank] = useState(null);
+  const [draw, setDraw] = useState(null), [bank, setBank] = useState(null), [kind, setKind] = useState(initialDocs);
+  const [bg, setBg] = useState([]), [off, setOff] = useState({});   // businesses read from background reports; ones unticked
+  // the deal's own business is not its own guarantor: its filing gives the state of organization instead
+  const own = new Set([a.legalName, a.name, a.dba].filter(Boolean).map(normEntity));
+  const ownFiling = bg.find((e) => own.has(e.name)), ents = bg.filter((e) => !own.has(e.name));
+  const picked = ents.filter((e) => !off[e.name]).map(({ name, status, state, type }) => ({ name, status, state, type }));
   async function takeAll(list) {
     const files = [...(list || [])]; if (!files.length) return;
     setBusy(true);
@@ -42,6 +49,8 @@ export default function IntakeForm({ brands, action, canBank }) {
     for (const file of files) {
       const out = [], r = await take(file, cur, out);
       cur = r.next; setA(cur); setVer((v) => v + 1); setMsgs((m) => [...m, ...out]); // fill the form first, then save the PDF
+      if (r.ents) setBg((b) => [...b, ...r.ents.filter((e) => !b.some((x) => x.name === e.name))]);
+      if (r.docs && r.docs !== kind && !(kind === 'advance' && r.docs === 'mca')) setKind(r.docs);
       if (r.kind) {
         const path = `intake/${crypto.randomUUID()}.pdf`;
         const up = await supabaseBrowser().storage.from('deal-docs').upload(path, file, { contentType: 'application/pdf' });
@@ -56,6 +65,11 @@ export default function IntakeForm({ brands, action, canBank }) {
     if (file.size > 25 * 1024 * 1024) { out.push({ err: `${file.name} is over 25 MB.` }); return { next: cur }; }
     try {
       const { lines, rows, fields } = await pdfLines(file);
+      if (isClear(lines)) {   // a CLEAR background report: only the owner's other businesses are taken, nothing else
+        const all = await pdfLines(file, undefined, 80), found = findClearEntities(all.lines, []);
+        out.push({ ok: `Background report ${file.name}: ${found.length} business${found.length === 1 ? '' : 'es'} tied to the owner. Other than the deal's own business, they're listed below as cross-collateral entities. Nothing else is copied from the report.`, found: found.map((e) => [e.name, e.state, e.status].filter(Boolean).join(', ').toLowerCase().replace(/^./, (c) => c.toUpperCase())) });
+        return { next: cur, kind: 'background', ents: found };
+      }
       const contract = isContract(lines.join('\n'));
       let next = cur, found = [];
       if (contract) {
@@ -63,6 +77,7 @@ export default function IntakeForm({ brands, action, canBank }) {
         next = { ...cur };
         for (const [k, v] of Object.entries(t)) if (BIZ.includes(k) ? !cur[k] : true) next[k] = v; // terms win; names fill blanks only
         if (!next.name && (t.dba || t.legalName)) next.name = t.dba || t.legalName;
+        if (t.mode === 'mca' && t.payAmt) { next.amount = t.limit; if (t.funded) next.funded = t.funded; }
         if (r.draw) setDraw(r.draw);
         if (r.bank) setBank(r.bank);
         found = termsFound(r);
@@ -80,22 +95,29 @@ export default function IntakeForm({ brands, action, canBank }) {
         out.push(n ? { ok: `Application ${file.name}: filled ${n} field${n === 1 ? '' : 's'}${fields ? ' (fillable form)' : ''}. Check them against the PDF.`, found: r.found.map((x) => `${LABELS[x.key] || x.key.replace(/^owner(\d)_/, 'Owner $1 ').replace(/_/g, ' ')}: ${x.value}`) }
           : { err: `Nothing could be read from ${file.name}. If it's a scan or photo, its text isn't readable yet; type the details in. It will still be saved on the deal.` });
       }
-      return { next, kind: contract ? 'agreement' : 'application' };
+      return { next, kind: contract ? 'agreement' : 'application', docs: contract ? (r0(lines) ? 'advance' : next.mode) : null };
     } catch (e) { out.push({ err: `Could not read ${file.name}: ${e.message || e}` }); return { next: cur }; }
   }
   return (<>
     <div className="card" style={{ marginTop: 16, maxWidth: 760, borderStyle: 'dashed', textAlign: 'center' }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); takeAll(e.dataTransfer.files); }}>
-      <b>Drop the application and the signed contract here</b> <span className="sub">(PDFs, together or one at a time)</span>, or <label className="btn s" style={{ margin: '0 4px' }}>choose files<input type="file" multiple accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={(e) => { takeAll(e.target.files); e.target.value = ''; }} /></label>
-      <div className="sub small" style={{ marginTop: 4 }}>{busy ? 'Reading…' : 'The application fills the business and owners; the contract fills the line, payments, rate, term and fees. SSNs and dates of birth are never copied. Both PDFs are saved on the deal.'}</div>
+      <b>Drop the application, background report and signed contract here</b> <span className="sub">(PDFs, together or one at a time)</span>, or <label className="btn s" style={{ margin: '0 4px' }}>choose files<input type="file" multiple accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={(e) => { takeAll(e.target.files); e.target.value = ''; }} /></label>
+      <div className="sub small" style={{ marginTop: 4 }}>{busy ? 'Reading…' : 'The application fills the business and owners; a CLEAR background report adds the owner\'s other businesses as cross-collateral entities; the contract fills the terms. SSNs and dates of birth are never copied. Both PDFs are saved on the deal.'}</div>
       {msgs.map((m, i) => m.err ? <div key={i} className="msg err" style={{ marginTop: 8, textAlign: 'left' }}>{m.err}</div>
         : <div key={i} className="msg ok" style={{ marginTop: 8, textAlign: 'left' }}>{m.ok}<div className="small" style={{ marginTop: 4 }}>{m.found.join(' · ')}</div>
           {m.notes?.map((x, j) => <div key={j} className="small" style={{ marginTop: 4 }}>⚠ {x}</div>)}</div>)}
     </div>
-    <form action={action} className="card" style={{ marginTop: 16, maxWidth: 760 }}>
+    {ents.length > 0 && <div className="card" style={{ marginTop: 16, maxWidth: 760 }}><h3 style={{ marginTop: 0 }}>Cross-collateral entities from the background report</h3>
+      <div className="sub small">Ticked ones are saved on the deal and fill the contract's Entity Guarantor lines. You can change them on the deal's contract step.</div>
+      {ents.map((e) => <label key={e.name} className="small" style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, fontWeight: 400 }}>
+        <input type="checkbox" style={{ width: 'auto' }} checked={!off[e.name]} onChange={(x) => setOff((o) => ({ ...o, [e.name]: !x.target.checked }))} />
+        <b>{e.name}</b><span className="sub">{[e.state, e.type, e.status].filter(Boolean).map((v) => ' · ' + v.toLowerCase()).join('')}</span></label>)}</div>}
+    <form action={kind === 'advance' ? mcaAction : action} className="card" style={{ marginTop: 16, maxWidth: 760 }}>
+      <input type="hidden" name="cross_entities" value={JSON.stringify(picked)} />
+      {ownFiling?.state && <input type="hidden" name="org_state" value={ownFiling.state} />}
       {docs.map((d) => <span key={d.path}><input type="hidden" name="doc_path" value={d.path} /><input type="hidden" name="doc_name" value={d.name} /><input type="hidden" name="doc_kind" value={d.kind} /></span>)}
-      <AccountFields key={ver} a={a} brands={brands} />
-      {(draw || bank) && <><h3 style={{ marginTop: 18 }}>Also from the contract</h3>
-        {draw && <label className="small" style={{ display: 'block', fontWeight: 400 }}><input type="checkbox" name="first_draw" defaultChecked style={{ width: 'auto', marginRight: 6 }} />
+      <AccountFields key={ver} a={a} brands={brands} docs={kind} onDocs={setKind} />
+      {(draw && kind !== 'advance' || bank) && <><h3 style={{ marginTop: 18 }}>Also from the contract</h3>
+        {draw && kind !== 'advance' && <label className="small" style={{ display: 'block', fontWeight: 400 }}><input type="checkbox" name="first_draw" defaultChecked style={{ width: 'auto', marginRight: 6 }} />
           Record the first draw: {money(draw.amount)} funded {draw.date}{draw.term ? `, ${draw.term} payments` : ''}{draw.payAmt ? ` of ${money(draw.payAmt)}` : ''}. It uses the rate, term and fee above.
           <input type="hidden" name="draw_amount" value={draw.amount} /><input type="hidden" name="draw_date" value={draw.date} /></label>}
         {draw?.payAmt && <div className="sub small" style={{ marginLeft: 22 }}>Check the first payment on the deal page matches the contract's {money(draw.payAmt)}{draw.firstPay ? ` on ${draw.firstPay}` : ''}.</div>}
@@ -105,7 +127,7 @@ export default function IntakeForm({ brands, action, canBank }) {
           <input type="hidden" name="bank_account" value={bank.account} /><input type="hidden" name="bank_type" value={bank.type} /></label>
           : <div className="sub small" style={{ marginTop: 6 }}>The contract has an ACH bank account (••{bank.account.slice(-4)}). Only owner or accounting can save bank accounts; ask them to add it on the deal.</div>)}
       </>}
-      <button className="btn p" style={{ marginTop: 16 }}>Create account</button>
+      <button className="btn p" style={{ marginTop: 16 }}>{kind === 'advance' ? 'Create MCA' : 'Create account'}</button>
     </form>
   </>);
 }
