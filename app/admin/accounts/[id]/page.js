@@ -1,6 +1,8 @@
 import PaydownFields from './paydown-fields';
 import Link from 'next/link';
 import FillEntity from './fill-entity';
+import { drawTerms } from '@/lib/drawconfirm.mjs';
+const drawTermsFor = (a) => 'x' + drawTerms(a, 1000, '2026-01-05').factor.toFixed(2);
 import { notFound } from 'next/navigation';
 import { staffOnly } from '../../guard';
 import { loadOne, loadBrands } from '@/lib/data';
@@ -9,7 +11,7 @@ import { money, fdate, pct, todayNY } from '@/lib/fmt';
 import { factorFromRate } from '@/lib/rates';
 import PaydownCalc from '@/app/paydown-calc';
 import { Kpi, DrawTable, PaymentTable, DrawLedger } from '@/app/components';
-import { addDraw, addPayment, addFee, setPaymentStatus, markDisbursed, setStatus, decideRequest, deleteFee, createOffer, cancelOffer, applyOffer, undoOffer, undoRequest, fillEntity } from '../../actions';
+import { addDraw, addPayment, addFee, setPaymentStatus, markDisbursed, setStatus, decideRequest, deleteFee, createOffer, cancelOffer, applyOffer, undoOffer, undoRequest, fillEntity, sendNewMoney } from '../../actions';
 import { Money, Pct, RateTermFactor, ConfirmButton } from '@/app/inputs';
 import BankCard from './bank';
 import SyndicationCard from './syndication';
@@ -87,7 +89,7 @@ export default async function Account({ params, searchParams }) {
     {(pend.length > 0 || handled.length > 0) && <div className="card" style={{ marginTop: 16 }}><h2>Customer requests</h2>
       <table className="tight"><tbody>{pend.map((x) => <tr key={x.id}><td>{fdate(x.req_date)}</td>
         <td>{x.kind === 'payment' ? <><b>{{ wire: 'Wire coming', ach_push: 'ACH coming from client', ach_debit: 'Debit me by ACH' }[x.method]}</b><div className="sub small">{{ scheduled: 'Scheduled payment', pastdue: 'Past-due amount', paydown: 'Extra paydown', payoff: 'Full payoff' }[x.purpose] || ''}{x.pay_date ? ` · ${fdate(x.pay_date)}` : ''}{x.target && x.target !== 'prorata' ? ` · Draw #${a.draws.findIndex((d) => d.id === x.target) + 1} only` : ''}</div></> : x.kind}</td>
-        <td className="num">{money(x.amount)}</td><td>{x.note}{x.confirmation && <div className="small"><Link href={`/admin/accounts/${a.id}/requests/${x.id}`}>{x.confirmation.kind === 'mca' ? 'Draw' : 'Loan'} confirmation {x.confirmation.number}</Link> · accepted by {x.confirmation.signed?.name}</div>}</td>
+        <td className="num">{money(x.amount)}</td><td>{x.note}{x.confirmation?.offer && !x.confirmation?.signed && <div className="small"><span className="tag">Sent by {x.confirmation.offer.by}: waiting on the merchant to confirm</span></div>}{x.confirmation?.signed && <div className="small"><Link href={`/admin/accounts/${a.id}/requests/${x.id}`}>{x.confirmation.kind === 'mca' ? 'Draw' : 'Loan'} confirmation {x.confirmation.number}</Link> · accepted by {x.confirmation.signed?.name}</div>}</td>
         <td className="nw"><form action={decideRequest} className="row" style={{ gap: 4 }}><Hidden /><input type="hidden" name="request_id" value={x.id} />
           {x.kind === 'payment' && x.method === 'ach_debit' ? <button name="decision" value="approved" className="btn s p">Approve &amp; queue the debit</button>
             : <button name="decision" value="approved" className="btn s">{x.kind === 'payment' ? 'Acknowledge' : 'Approve'}</button>}
@@ -131,6 +133,17 @@ export default async function Account({ params, searchParams }) {
     {c.payoff > 0.004 && ['owner', 'accounting', 'underwriting'].includes(profile.role) && <details className="card" style={{ marginTop: 16 }}><summary><b>Discount &amp; return planner</b> <span className="sub small">(lender only: early payoff discounts, bulk paydowns, broker commission and our return)</span></summary>
       <div style={{ marginTop: 10 }}><Returns sb={sb} r={r} today={today} canSave={profile.role === 'owner'} /></div></details>}
     <div>
+      {a.product !== 'mca' && a.status === 'active' && ['owner', 'accounting', 'underwriting'].includes(profile.role) && <Fold title="Send new money to the merchant to confirm" sub="the draw confirmation is filled in for them"><form action={sendNewMoney} className="card"><Hidden />
+        <h2>Send new money to confirm</h2>
+        <div className="sub small">The merchant gets the {a.mode === 'mca' ? 'Draw Confirmation' : 'Loan Confirmation'} filled in from this deal, on their screen and by email. Once they confirm, it shows under Customer requests to approve; then record the {T(a, 'draw').toLowerCase()} as usual. Leave a box blank to use the deal's terms.</div>
+        <div className="f2" style={{ marginTop: 8 }}>
+          <div><label>Amount (up to {money(c.available)})</label><Money name="amount" required /></div>
+          <div><label>Factor rate (deal default {(() => { try { return drawTermsFor(a); } catch { return '—'; } })()})</label><input name="factor" inputMode="decimal" placeholder="e.g. 1.35" /></div>
+          <div><label>Number of {freqOf(a) === 'daily' ? 'daily' : 'weekly'} payments (deal default {a.defTerm || '—'})</label><input name="payments" inputMode="numeric" placeholder={String(a.defTerm || '')} /></div>
+          <div><label>Draw fee % (deal default {((a.drawFeePct || 0) * 100).toFixed(2)}%)</label><input name="fee" inputMode="decimal" placeholder={((a.drawFeePct || 0) * 100).toFixed(2)} /></div>
+        </div>
+        <label>Note to the merchant (optional)</label><input name="note" maxLength={500} />
+        <button className="btn p" style={{ marginTop: 10 }}>Send to the merchant</button></form></Fold>}
       {a.product !== 'mca' && <Fold title={'New ' + T(a, 'draw').toLowerCase()} sub={`${money(c.available)} available`}><form action={addDraw} className="card"><Hidden /><h2>New draw</h2>
         <div className="sub small">Available now: {money(c.available)}. Rate, term and fee start at the account's terms; change them for this draw if needed.</div>
         <div className="f2">

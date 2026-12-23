@@ -3,7 +3,9 @@ import Header from '@/app/header';
 import { whoami } from '@/lib/supabase/server';
 import { loadOne } from '@/lib/data';
 import CustomerView from '@/app/customer-view';
-import { requestDraw, requestPaydown, requestPayment, acceptOffer, signContract } from './actions';
+import { requestDraw, requestPaydown, requestPayment, acceptOffer, signContract, confirmDraw } from './actions';
+import { drawConfirmation } from '@/lib/drawconfirm.mjs';
+import { todayNY } from '@/lib/fmt';
 import SignCard from '@/app/sign-card';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { merchantDocs } from '@/lib/merchant-docs';
@@ -26,10 +28,12 @@ export default async function Portal({ searchParams }) {
   const u = Object.fromEntries(urls.map((x) => [x.path, x.signedUrl]));
   const contracts = (cs || []).map((c) => ({ ...c, url: u[c.file_path], signedUrl: u[c.signed_path], file_path: undefined, signed_path: undefined, signatures: (c.signatures || []).map((g) => ({ slot: g.slot, name: g.name })) }));
   const docs = await merchantDocs(supabaseAdmin(), profile.account_id);  // this merchant's deal only
+  const toConfirm = r.requests.filter((x) => x.status === 'pending' && x.confirmation?.offer && !x.confirmation?.signed)
+    .map((x) => ({ id: x.id, note: x.note, doc: drawConfirmation(r.a, r.c, { amount: Number(x.amount), today: todayNY(), over: x.confirmation.offer.over || {} }) }));
   return (<>
     <Header who={user.email} />
     <main>{contracts.length > 0 && (q?.err ? <div className="err">{q.err}</div> : q?.ok ? <div className="note" style={{ marginTop: 12 }}>{q.ok}</div> : null)}
       <SignCard contracts={contracts} me={String(profile.email || user.email || '').toLowerCase()} action={signContract} />
-      <CustomerView a={r.a} c={r.c} requests={r.requests} offers={r.offers} q={contracts.length ? { ...q, ok: undefined, err: undefined } : q} docs={docs} actions={{ requestDraw, requestPaydown, requestPayment, acceptOffer }} instructions={ps?.pay_instructions || ''} /></main>
+      <CustomerView a={r.a} c={r.c} requests={r.requests} offers={r.offers} q={contracts.length ? { ...q, ok: undefined, err: undefined } : q} docs={docs} toConfirm={toConfirm} actions={{ requestDraw, requestPaydown, requestPayment, acceptOffer, confirmDraw }} instructions={ps?.pay_instructions || ''} /></main>
   </>);
 }

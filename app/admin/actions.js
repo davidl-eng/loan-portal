@@ -173,6 +173,7 @@ export async function decideRequest(fd) {
   const id = fd.get('account_id'), status = fd.get('decision') === 'approved' ? 'approved' : 'declined';
   const { data: req } = await sb.from('requests').select('*').eq('id', fd.get('request_id')).eq('account_id', id).eq('status', 'pending').maybeSingle();
   if (!req) back(id, { err: 'That request was already handled.' });
+  if (status === 'approved' && req.confirmation?.offer && !req.confirmation?.signed) back(id, { err: 'The merchant has not confirmed this new money yet. Decline it to withdraw the offer.' });
   // An approved "debit me" request becomes a pending ACH payment, so it goes out in the next ACH file.
   let paymentId = null;
   if (status === 'approved' && req.kind === 'payment' && req.method === 'ach_debit') {
@@ -511,4 +512,41 @@ export async function fillEntity(fd) {
   const { error } = await sb.from('accounts').update(row).eq('id', id);
   revalidatePath(`/admin/accounts/${id}`);
   back(id, error ? { err: error.message } : { ok: `Filled ${Object.keys(row).length} merchant detail${Object.keys(row).length === 1 ? '' : 's'} from the documents on file.` });
+}
+
+// Underwriting chooses which deal documents the merchant can open on their screen.
+export async function shareDealDoc(fd) {
+  const { sb } = await staffOnly(); const id = String(fd.get('account_id') || '');
+  const { error } = await sb.from('account_docs').update({ shared: fd.get('shared') === 'yes' }).eq('id', fd.get('doc_id')).eq('account_id', id);
+  revalidatePath(`/admin/accounts/${id}`);
+  redirect(`/admin/accounts/${id}?${new URLSearchParams(error ? { err: error.message } : { ok: fd.get('shared') === 'yes' ? 'The merchant can now see that document.' : 'That document is now staff only.' })}#docs`);
+}
+
+// New money from underwriting: the draw confirmation is filled in from the deal (with any factor, payments or fee set here)
+// and waits on the merchant's screen for them to confirm. It then shows as a normal draw request to approve.
+export async function sendNewMoney(fd) {
+  const { sb, profile } = await staffOnly(); const id = String(fd.get('account_id') || '');
+  if (!['owner', 'accounting', 'underwriting'].includes(profile.role)) back(id, { err: 'Only owner, accounting or underwriting can send new money.' });
+  const amount = Math.round(n(fd.get('amount')) * 100) / 100;
+  if (!(amount > 0)) back(id, { err: 'Enter the amount.' });
+  const r = await loadOne(sb, id); if (!r) back(id, { err: 'Deal not found.' });
+  if (r.a.status !== 'active') back(id, { err: 'The deal is not active.' });
+  if (amount > r.c.available + 0.004) back(id, { err: `That is more than the ${r.c.available.toFixed(2)} available on the line.` });
+  const over = {}; const f = n(fd.get('factor')), k = Number(fd.get('payments')), fee = fd.get('fee');
+  if (f >= 1) over.factor = f; if (k > 0) over.n = Math.round(k); if (fee != null && String(fee).trim() !== '' && pctIn(fee) >= 0) over.feePct = pctIn(fee);
+  const { drawConfirmation } = await import('@/lib/drawconfirm.mjs');
+  const doc = drawConfirmation(r.a, r.c, { amount, today: todayNY(), over });
+  const note = String(fd.get('note') || '').slice(0, 500) || null;
+  const { error } = await sb.from('requests').insert({ account_id: id, kind: 'draw', amount, note, confirmation: { ...doc, offer: { amount, over, by: profile.email, at: new Date().toISOString() } } });
+  if (error) back(id, { err: error.message });
+  const { emailPeople } = await import('@/lib/notify');
+  const { data: logins } = await sb.from('profiles').select('email').eq('account_id', id).eq('role', 'customer');
+  const to = [...new Set([...(logins || []).map((x) => x.email), r.a.email].filter(Boolean))];
+  const m = (x) => '$' + x.toLocaleString('en-US', { minimumFractionDigits: 2 });
+  let mailed = false;
+  if (to.length) { try { await emailPeople(to, `New ${doc.kind === 'mca' ? 'draw' : 'loan'} ready to confirm: ${m(amount)}`, [`Trueline Capital has a new ${doc.kind === 'mca' ? 'draw' : 'loan'} of ${m(amount)} ready for you.`,
+    `You'd ${doc.kind === 'mca' ? 'have' : 'receive'} ${m(doc.terms.net)}${doc.kind === 'mca' ? ' funded to your account' : ''} after fees, and your ${doc.terms.freq} ${doc.kind === 'mca' ? 'remittance' : 'payment'} would be ${m(doc.total)} in total.`,
+    'Sign in to read the confirmation and confirm it.'], process.env.NEXT_PUBLIC_SITE_URL || 'https://portal.trueline.capital', 'Review and confirm'); mailed = true; } catch { mailed = false; } }
+  revalidatePath(`/admin/accounts/${id}`);
+  back(id, { ok: `Sent ${m(amount)} to the merchant to confirm (${doc.kind === 'mca' ? 'Draw' : 'Loan'} Confirmation ${doc.number}).${mailed ? ` Emailed ${to.length === 1 ? to[0] : to.length + ' addresses'}.` : ' No email went out: tell the merchant to sign in.'}` });
 }

@@ -37,3 +37,13 @@ test('factor-priced deals with no default rate use the last draw factor', () => 
   const t = drawTerms({ ...base, mode: 'mca', defRate: 0, defTerm: 140, payFreq: 'daily', drawFeePct: 0.03, draws: [{ factor: 1.4 }] }, 50000, '2026-12-23');
   assert.equal(t.factor, 1.4); assert.equal(t.pay, 500); assert.equal(t.net, 48500);
 });
+
+test('terms set by underwriting for new money override the deal defaults', () => {
+  const d = drawConfirmation({ ...base, mode: 'mca' }, { weeklyNow: 1000 }, { amount: 50000, today: '2026-12-23', over: { factor: 1.3, n: 26, feePct: 0.04 } });
+  const rows = Object.fromEntries(d.parts.flatMap((p) => p.rows));
+  assert.equal(rows['Factor Rate'], 'x1.30');
+  assert.equal(rows['Purchased Amount for This Draw (Payback)'], '$65,000.00');
+  assert.equal(rows['New Pro-Rata Debit for This Draw'], '$2,500.00 per Payment Frequency');
+  assert.equal(rows['Less: Fees per Appendix A (if any)'], '$2,000.00');
+  assert.equal(d.total, 3500);
+});

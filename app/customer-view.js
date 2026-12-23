@@ -5,6 +5,7 @@ import { Kpi, DrawTable, PaymentTable, DrawLedger } from '@/app/components';
 import PaydownCalc from '@/app/paydown-calc';
 import PayRequest from '@/app/pay-request';
 import DrawRequest from '@/app/draw-request';
+import ConfirmOffer from '@/app/confirm-offer';
 import OfferCard from '@/app/offer-card';
 
 // Only what the draw confirmation needs goes to the browser.
@@ -12,7 +13,7 @@ export const drawTermsOf = (a) => ({ mode: a.mode, name: a.name, legalName: a.le
   drawFeePct: a.drawFeePct, origPct: a.origPct, limit: a.limit, nsfFee: a.nsfFee, monthlyRevenue: a.monthlyRevenue, draws: a.draws.map((d) => ({ factor: d.factor || 0 })) });
 
 // The customer's screen. Staff previews pass no actions, so nothing can be sent from a preview.
-export default function CustomerView({ a, c, requests = [], offers = [], q = {}, actions, instructions, docs = [] }) {
+export default function CustomerView({ a, c, requests = [], offers = [], q = {}, actions, instructions, docs = [], toConfirm = [] }) {
   const disc = a.payments.filter((p) => p.method === 'Discount' && p.status === 'cleared').reduce((t, p) => t + p.amount, 0);
   const paid = c.prinPaid + c.intPaid + c.feesPaid - disc;   // discounts aren't money paid
   const open = requests.filter((x) => x.status === 'pending');
@@ -27,9 +28,10 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
       <Kpi l={T(a, 'paidToDate')} v={money(paid)} />
     </div>
     {offers.filter((o) => ['offered', 'accepted'].includes(o.status)).map((o) => <OfferCard key={o.id} o={o} mode={a.mode} drawIds={a.draws.map((d) => d.id)} owed={Object.fromEntries(a.draws.map((d) => [d.id, c.perDraw[d.id].remaining]))} owedAll={c.remaining} action={actions?.acceptOffer} />)}
+    {toConfirm.map((x) => <ConfirmOffer key={x.id} id={x.id} doc={x.doc} note={x.note} merchant={a.legalName || a.name} action={actions?.confirmDraw} disabled={!actions?.confirmDraw} />)}
     <div className="grid g2" style={{ alignItems: 'start' }}>
     {a.product !== 'mca' && a.status === 'active' && <DrawRequest a={drawTermsOf(a)} c={{ available: c.available, weeklyNow: c.weeklyNow }} today={todayNY()} action={actions?.requestDraw} disabled={!actions} label={T(a, 'reqDraw')}
-      pending={open.filter((x) => x.kind === 'draw')} />}
+      pending={open.filter((x) => x.kind === 'draw' && !(x.confirmation?.offer && !x.confirmation?.signed))} />}
     {c.payoff > 0.004 && <PayRequest action={actions?.requestPayment} next={c.nextAmt} nextDate={c.nextDate ? fdate(c.nextDate) : ''} pastDue={0} payoff={c.payoff} today={todayNY()}
       draws={a.draws.map((d, i) => ({ id: d.id, n: i + 1, owed: c.perDraw[d.id].remaining > 0.004 ? c.perDraw[d.id].payoff : 0 }))} instructions={instructions} word={T(a, 'payment').toLowerCase()}
       disabled={!actions || a.status === 'closed'} pending={requests.filter((x) => x.kind === 'payment' && x.status === 'pending')} />}
@@ -40,7 +42,7 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
     {c.payoff > 0.004 && <details className="card fold" style={{ marginTop: 16 }}>
       <summary><h2 style={{ display: 'inline' }}>Paydown calculator</h2> <span className="sub small">See how an extra payment would lower your {freqWord(a)} payment</span></summary>
       <div style={{ marginTop: 12 }}><PaydownCalc a={a} asOf={todayNY()} requestAction={actions && a.status !== 'closed' ? actions.requestPaydown : null} /></div></details>}
-    {(() => { const conf = requests.filter((x) => x.confirmation).map((x) => ({ id: 'r' + x.id, date: x.req_date, title: `${x.confirmation.kind === 'mca' ? 'Draw' : 'Loan'} Confirmation ${x.confirmation.number} · ${money(x.amount)}`,
+    {(() => { const conf = requests.filter((x) => x.confirmation?.signed).map((x) => ({ id: 'r' + x.id, date: x.req_date, title: `${x.confirmation.kind === 'mca' ? 'Draw' : 'Loan'} Confirmation ${x.confirmation.number} · ${money(x.amount)}`,
         type: x.status === 'approved' ? 'Accepted with draw request' : x.status === 'declined' ? 'Draw request declined' : 'Draw request waiting for approval', url: actions ? `/portal/confirmations/${x.id}` : `/admin/accounts/${a.id}/requests/${x.id}` }));
       const all = [...docs, ...conf].sort((p, q2) => (p.date < q2.date ? 1 : -1));
       return <div className="card" style={{ marginTop: 16 }}><h2>My documents</h2>

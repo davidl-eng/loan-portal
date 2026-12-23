@@ -133,3 +133,28 @@ export async function signContract(fd) {
   await tellStaff(sb, profile, `${complete ? 'Contract signed' : 'Contract partly signed'}: ${c.title}`, [`${slot.name} signed the ${c.title}.`, complete ? 'All signers have signed. The signed copy is saved under Documents on the deal.' : `Still waiting for: ${open.filter((s) => s.slot !== slot.slot).map((s) => s.name).join(', ')}.`]);
   redirect('/portal?' + new URLSearchParams({ ok: complete ? 'Thank you, the agreement is signed. You can download your signed copy below.' : 'Thank you, your signature is recorded. We are waiting for the other signer.' }) + '#sign');
 }
+
+// The merchant confirms new money underwriting sent them. The confirmation is filled in again with today's dates and the
+// terms underwriting set, stamped like a draw request (name, login, time, IP, browser, fingerprint), and saved with the service
+// key, after checking the request is this merchant's own, still pending and not yet confirmed.
+export async function confirmDraw(fd) {
+  const { sb, profile } = await whoami();
+  if (profile?.role !== 'customer' || !profile.account_id) redirect('/');
+  const rid = String(fd.get('request_id') || '');
+  const name = String(fd.get('signer_name') || '').trim().slice(0, 100), title = String(fd.get('signer_title') || '').trim().slice(0, 80);
+  if (fd.get('confirm') !== 'yes' || name.length < 3) redirect('/portal?err=' + encodeURIComponent('Type your name and tick the box to confirm.'));
+  const { data: req } = await sb.from('requests').select('id,account_id,amount,status,confirmation').eq('id', rid).eq('account_id', profile.account_id).maybeSingle();
+  if (!req || req.status !== 'pending' || !req.confirmation?.offer || req.confirmation.signed) redirect('/portal?err=' + encodeURIComponent('That offer is no longer waiting for you.'));
+  const r = await loadOne(sb, profile.account_id);
+  const amount = Number(req.amount), avail = r.c.available;
+  if (amount > avail + 0.004) redirect('/portal?err=' + encodeURIComponent('That amount is more than is available now. Contact us.'));
+  const doc = drawConfirmation(r.a, r.c, { amount, today: todayNY(), name, title, over: req.confirmation.offer.over || {} });
+  const h = await headers();
+  const sha256 = createHash('sha256').update(JSON.stringify({ heading: doc.heading, intro: doc.intro, parts: doc.parts, ack: doc.ack, accept: doc.accept, footer: doc.footer || null })).digest('hex');
+  const confirmation = { ...doc, offer: req.confirmation.offer, signed: { name, title, email: profile.email, at: new Date().toISOString(), ip: (h.get('x-forwarded-for') || '').split(',')[0].trim() || null, ua: (h.get('user-agent') || '').slice(0, 300), sha256 } };
+  const { error } = await supabaseAdmin().from('requests').update({ confirmation }).eq('id', req.id).eq('account_id', profile.account_id).eq('status', 'pending');
+  const m = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2 });
+  if (!error) await tellStaff(sb, profile, `New money confirmed: ${m(amount)}`, [`Confirmed the ${m(amount)} ${doc.kind === 'mca' ? 'draw' : 'loan'} you sent (${doc.kind === 'mca' ? 'Draw Confirmation' : 'Loan Confirmation'} ${doc.number}).`,
+    `Accepted by ${name}${title ? ', ' + title : ''}. Approve it under Customer requests, then record the draw.`]);
+  redirect('/portal?' + new URLSearchParams(error ? { err: error.message } : { ok: `Confirmed. Our team will fund it and let you know.` }));
+}
