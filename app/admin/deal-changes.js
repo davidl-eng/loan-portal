@@ -1,3 +1,4 @@
+import ConflictList from './conflict-list';
 import { instrRecipients } from '@/lib/notify';
 import Link from 'next/link';
 import { conflicts } from '@/lib/changes.mjs';
@@ -86,12 +87,8 @@ export default async function DealChanges({ sb, list, userId, mine, base, days =
       const byDeal = {}; for (const x of all) (byDeal[x.account_id] ||= []).push(x);
       const found = Object.entries(byDeal).map(([id, rs]) => ({ id, c: conflicts(rs, [...(ctxOf(id).dates || []), ...rs.filter((x) => x.kind === 'extra').map((x) => x.start_date)].filter((d) => d >= todayNY())) })).filter((x) => x.c.length);
       if (!found.length) return null;
-      const when2 = (t) => new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-      return <div className="card" style={{ marginTop: 12, borderColor: '#f04438', background: '#fef3f2' }}><b>Conflicting instructions on {found.length} deal{found.length === 1 ? '' : 's'}</b>
-        <div className="sub small">Instructions entered at different times set the same payment. The one entered last is what gets debited. Cancel the one that's wrong on the deal's Debit instructions.</div>
-        {found.map(({ id, c }) => <div key={id} style={{ marginTop: 8 }}><Link href={`/admin/accounts/${id}#instructions`}><b>{deals[id].dealId} {deals[id].name}</b></Link>
-          {c.map((k) => <div key={k.key} className="small" style={{ marginTop: 4 }}>{fdate(k.from)}{k.to !== k.from ? ` – ${fdate(k.to)}` : ''} ({k.n} payment{k.n === 1 ? '' : 's'}), {k.dim === 'pay' ? 'the amount' : 'the account'} is set by:
-            <ul style={{ margin: '2px 0 0 18px' }}>{k.steps.map((x) => <li key={x.id}>{stepText(x, label, ctxOf(id))} <span className="sub">entered {when2(x.created_at)}{x.requested_email ? ` by ${x.requested_email.split('@')[0]}` : ''}</span>{x.id === k.wins.id ? <b> ← used</b> : ''}</li>)}</ul></div>)}</div>)}</div>;
+      return <div className="card" style={{ marginTop: 12, borderColor: '#f04438', background: '#fef3f2' }}><b>Conflicting instructions: please advise</b>
+        {found.map(({ id, c }) => <div key={id} style={{ marginTop: 6 }}><Link href={`/admin/accounts/${id}#instructions`}><b>{deals[id].dealId} {deals[id].name}</b></Link><ConflictList k={c} label={label} /></div>)}</div>;
     })()}
     <DealTasks all={all} cancelled={cancelled} list={list} label={label} banks={banks} today={today} show={q.tasks}
       href={(t) => { const u = new URLSearchParams(keep); if (t === 'all') u.set('tasks', 'all'); else u.delete('tasks'); return `${path}?${u}#tasks`; }} />

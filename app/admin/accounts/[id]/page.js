@@ -77,7 +77,7 @@ export default async function Account({ params, searchParams }) {
 
     <div className="grid g6" style={{ marginTop: 16 }}>
       {a.product === 'mca' ? <><Kpi l="Purchase price" v={money(c.drawn)} s={a.draws[0]?.factor ? `factor ${a.draws[0].factor.toFixed(3)}` : ''} />
-        <Kpi l="Purchased amount (RTR)" v={money(r2(a.draws.reduce((t, d) => t + d.amount * (d.factor || 1), 0)))} s={`${money(r2(c.prinPaid + c.intPaid))} collected`} /></>
+        <Kpi l="Purchased amount (RTR)" v={money(r2(a.draws.reduce((t, d) => t + d.amount * (d.factor || 1), 0)))} /></>
       : <><Kpi l={T(a, 'limit')} v={money(a.limit)} s={`${pct(c.util, 0)} used`} />
       <Kpi l={T(a, 'available')} v={money(c.available)} /></>}
       {a.product === 'mca' ? <Kpi l="Collected" v={money(r2(c.prinPaid + c.intPaid))} /> : <Kpi l={T(a, 'outstanding')} v={money(c.outstanding)} />}
