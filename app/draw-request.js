@@ -16,7 +16,7 @@ export default function DrawRequest({ a, c, today, action, disabled, pending = [
   return (<form action={action} className="card" style={{ marginTop: 16 }}>
     <h2>{label}</h2>
     <div className="sub small">Up to {fmt(c.available)} available. Each draw needs our approval.</div>
-    <div className="f2" style={{ maxWidth: 520 }}><div><label>Amount</label><Money name="amount" required onValue={setAmt} /></div></div>
+    <div><label>Amount</label><Money name="amount" required onValue={setAmt} /></div>
     {over && <div className="err" style={{ marginTop: 8 }}>That's more than the {fmt(c.available)} available.</div>}
     {d && <>
       <div className="note" style={{ marginTop: 12 }}>
@@ -26,7 +26,7 @@ export default function DrawRequest({ a, c, today, action, disabled, pending = [
         <summary><b>{W.doc}</b> <span className="sub small">Read before you confirm</span></summary>
         <div style={{ marginTop: 10 }}><DrawConfirmDoc d={d} /></div>
       </details>
-      <div className="f2" style={{ maxWidth: 520, marginTop: 10 }}>
+      <div className="f2" style={{ marginTop: 10 }}>
         <div><label>Your full name (authorized representative)</label><input name="signer_name" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></div>
         <div><label>Title</label><input name="signer_title" maxLength={80} placeholder="Owner, Managing Member…" value={title} onChange={(e) => setTitle(e.target.value)} /></div>
       </div>
@@ -35,7 +35,7 @@ export default function DrawRequest({ a, c, today, action, disabled, pending = [
         <span>I am authorized to act for {(a.legalName || a.name)}. I have read this {W.agree}</span>
       </label>
     </>}
-    <label>Note (optional)</label><input name="note" maxLength={500} style={{ maxWidth: 520 }} />
+    <label>Note (optional)</label><input name="note" maxLength={500} />
     <div><button className="btn p" style={{ marginTop: 12 }} disabled={disabled || !d || !ok || name.trim().length < 3}>Confirm and send request</button></div>
     {pending.length > 0 && <div className="sub small" style={{ marginTop: 10 }}>Waiting for approval: {pending.map((x, i) => <span key={x.id}>{i ? ', ' : ''}{fmt(x.amount)}{x.confirmation ? <> (<a href={`/portal/confirmations/${x.id}`}>confirmation</a>)</> : ''}</span>)}</div>}
   </form>);

@@ -8,7 +8,7 @@ export default function PayRequest({ action, next, nextDate, pastDue, payoff, dr
   const [method, setMethod] = useState('ach_debit'), [purpose, setPurpose] = useState('scheduled');
   const amt = purpose === 'pastdue' ? pastDue : purpose === 'payoff' ? payoff : purpose === 'scheduled' ? next : null;
   const M = [['ach_debit', 'Debit my bank account by ACH'], ['ach_push', "I'll send an ACH payment"], ['wire', "I'll send a wire"]];
-  return (<form action={action} className="card" style={{ marginTop: 16, maxWidth: 620 }}>
+  return (<form action={action} className="card" style={{ marginTop: 16 }}>
     <h2>Make a {word}</h2>
     <div className="sub small">Tell us how you're paying. Our accounting and underwriting team is notified right away.</div>
     <label>How</label>
