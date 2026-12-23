@@ -7,7 +7,7 @@ import { Money } from '@/app/inputs';
 const fmt = (n) => '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // Request a draw: amount, then the draw confirmation filled in live, then the customer's typed name and "I confirm".
-export default function DrawRequest({ a, c, today, action, disabled, pending = [], label }) {
+export default function DrawRequest({ a, c, today, action, disabled, pending = [], label, confBase = '/portal/confirmations/' }) {
   const [amt, setAmt] = useState(0), [name, setName] = useState(''), [title, setTitle] = useState(''), [ok, setOk] = useState(false);
   const over = amt > c.available + 0.004, M = a.mode === 'mca';
   const W = M ? { doc: 'Draw confirmation', pay: 'remittance', got: 'have', got2: ' funded to your account', agree: 'draw confirmation and agree to the sale it describes. I understand my request is my agreement and has the same effect as my signature.' }
@@ -37,6 +37,6 @@ export default function DrawRequest({ a, c, today, action, disabled, pending = [
     </>}
     <label>Note (optional)</label><input name="note" maxLength={500} />
     <div><button className="btn p" style={{ marginTop: 12 }} disabled={disabled || !d || !ok || name.trim().length < 3}>Confirm and send request</button>{disabled && <div className="sub small" style={{ marginTop: 4 }}>This is the staff preview, so nothing can be sent from here. Sign in with the merchant's own login to send a request.</div>}</div>
-    {pending.length > 0 && <div className="sub small" style={{ marginTop: 10 }}>Waiting for approval: {pending.map((x, i) => <span key={x.id}>{i ? ', ' : ''}{fmt(x.amount)}{x.confirmation ? <> (<a href={`/portal/confirmations/${x.id}`}>confirmation</a>)</> : ''}</span>)}</div>}
+    {pending.length > 0 && <div className="sub small" style={{ marginTop: 10 }}>Waiting for approval: {pending.map((x, i) => <span key={x.id}>{i ? ', ' : ''}{fmt(x.amount)}{x.confirmation ? <> (<a href={`${confBase}${x.id}`}>confirmation</a>)</> : ''}</span>)}</div>}
   </form>);
 }

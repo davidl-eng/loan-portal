@@ -9,6 +9,19 @@ import { createHash } from 'node:crypto';
 import { loadOne } from '@/lib/data';
 import { todayNY } from '@/lib/fmt';
 import { drawConfirmation } from '@/lib/drawconfirm.mjs';
+import { isDemoDeal } from '@/lib/plaidsample.mjs';
+
+// Who is acting: the customer on their own deal, or the owner trying the customer screen on a DEMO deal
+// (Customer view). Owner tests are saved like a customer's request, marked "(owner test)", and never allowed on a real deal.
+async function actor(asId) {
+  const { sb, profile } = await whoami();
+  if (profile?.role === 'customer' && profile.account_id) return { sb, db: sb, profile, back: '/portal?', test: false };
+  if (profile?.role === 'owner' && asId) {
+    const r = await loadOne(sb, String(asId)), admin = supabaseAdmin();
+    if (r && isDemoDeal(r.a) && admin) return { sb, db: admin, profile: { ...profile, account_id: r.a.id, email: `${profile.email} (owner test)` }, back: `/admin/view?id=${r.a.id}&`, test: true };
+  }
+  redirect('/');
+}
 
 async function tellStaff(sb, profile, subject, lines) {
   const { data: a } = await sb.from('accounts').select('name,deal_id').eq('id', profile.account_id).single();
@@ -19,80 +32,82 @@ async function tellStaff(sb, profile, subject, lines) {
 // Runs as the customer; the database only lets them add a pending request on their own account.
 // The draw confirmation is rebuilt here from the deal (not taken from the browser) and saved with the request,
 // with the typed name, login, time, IP, browser and a SHA-256 fingerprint of the exact text.
-export async function requestDraw(fd) {
-  const { sb, profile } = await whoami();
-  if (profile?.role !== 'customer' || !profile.account_id) redirect('/');
+export async function requestDraw(x, y) {
+  const [asId, fd] = y === undefined ? [null, x] : [x, y];
+  const { sb, db, profile, back, test } = await actor(asId);
   const amount = Math.round(Number(String(fd.get('amount') || '').replace(/[$,\s]/g, '')) * 100) / 100;
-  if (!(amount > 0)) redirect('/portal?err=Enter+an+amount');
+  if (!(amount > 0)) redirect(back + 'err=Enter+an+amount');
   const name = String(fd.get('signer_name') || '').trim().slice(0, 100), title = String(fd.get('signer_title') || '').trim().slice(0, 80);
-  if (fd.get('confirm') !== 'yes' || name.length < 3) redirect('/portal?err=' + encodeURIComponent('Type your name and tick the box to accept the confirmation.'));
+  if (fd.get('confirm') !== 'yes' || name.length < 3) redirect(back + 'err=' + encodeURIComponent('Type your name and tick the box to accept the confirmation.'));
   const r = await loadOne(sb, profile.account_id);
-  if (!r || r.a.status !== 'active') redirect('/portal?err=' + encodeURIComponent('Draws are not available on this account right now.'));
-  if (amount > r.c.available + 0.004) redirect('/portal?err=' + encodeURIComponent(`That is more than the $${r.c.available.toLocaleString('en-US', { minimumFractionDigits: 2 })} available.`));
+  if (!r || r.a.status !== 'active') redirect(back + 'err=' + encodeURIComponent('Draws are not available on this account right now.'));
+  if (amount > r.c.available + 0.004) redirect(back + 'err=' + encodeURIComponent(`That is more than the $${r.c.available.toLocaleString('en-US', { minimumFractionDigits: 2 })} available.`));
   const today = todayNY(), doc = drawConfirmation(r.a, r.c, { amount, today, name, title });
   const h = await headers();
   const sha256 = createHash('sha256').update(JSON.stringify({ heading: doc.heading, intro: doc.intro, parts: doc.parts, ack: doc.ack, accept: doc.accept, footer: doc.footer || null })).digest('hex');
   const confirmation = { ...doc, signed: { name, title, email: profile.email, at: new Date().toISOString(), ip: (h.get('x-forwarded-for') || '').split(',')[0].trim() || null, ua: (h.get('user-agent') || '').slice(0, 300), sha256 } };
   const note = String(fd.get('note') || '').slice(0, 500) || null;
-  const { error } = await sb.from('requests').insert({ account_id: profile.account_id, kind: 'draw', amount, note, confirmation });
+  const { error } = await db.from('requests').insert({ account_id: profile.account_id, kind: 'draw', amount, note, confirmation });
   const m = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2 });
   if (!error) await tellStaff(sb, profile, `Draw request: ${m(amount)}`, [`Asked for a draw of ${m(amount)} (${doc.kind === 'mca' ? 'Draw Confirmation' : 'Loan Confirmation'} ${doc.number}).`,
     `Net funded ${m(doc.terms.net)} after ${m(doc.terms.fee + doc.terms.orig)} fees; adds ${m(doc.terms.pay)} ${doc.terms.freq}, new total ${m(doc.total)}.`,
     `Confirmation accepted by ${name}${title ? ', ' + title : ''}.`, note ? `Note: ${note}` : '']);
-  redirect('/portal?' + new URLSearchParams(error ? { err: error.message } : { ok: `Request sent with your ${doc.kind === 'mca' ? 'draw confirmation' : 'loan confirmation'} ${doc.number}. Our team will review it and confirm.` }));
+  redirect(back + new URLSearchParams(error ? { err: error.message } : { ok: `Request sent with your ${doc.kind === 'mca' ? 'draw confirmation' : 'loan confirmation'} ${doc.number}. Our team will review it and confirm.` }));
 }
 
-export async function requestPaydown(fd) {
-  const { sb, profile } = await whoami();
-  if (profile?.role !== 'customer' || !profile.account_id) redirect('/');
+export async function requestPaydown(x, y) {
+  const [asId, fd] = y === undefined ? [null, x] : [x, y];
+  const { sb, db, profile, back, test } = await actor(asId);
   const amount = Number(fd.get('amount'));
-  if (!(amount > 0)) redirect('/portal?err=Enter+an+amount');
+  if (!(amount > 0)) redirect(back + 'err=Enter+an+amount');
   const effect = fd.get('effect') === 'shorten' ? 'keep the payment and finish sooner' : 'lower the weekly payment';
-  const { error } = await sb.from('requests').insert({ account_id: profile.account_id, kind: 'paydown', amount, target: String(fd.get('target') || 'prorata').slice(0, 64), note: 'Wants to ' + effect });
+  const { error } = await db.from('requests').insert({ account_id: profile.account_id, kind: 'paydown', amount, target: String(fd.get('target') || 'prorata').slice(0, 64), note: 'Wants to ' + effect });
   if (!error) await tellStaff(sb, profile, `Paydown request: $${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, [`Asked to pay down $${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} and ${effect}.`]);
-  redirect('/portal?' + new URLSearchParams(error ? { err: error.message } : { ok: 'Paydown request sent. We will confirm the amount and how to pay.' }));
+  redirect(back + new URLSearchParams(error ? { err: error.message } : { ok: 'Paydown request sent. We will confirm the amount and how to pay.' }));
 }
 
 const METHOD = { wire: 'will send a wire', ach_push: 'will send an ACH payment', ach_debit: 'asked us to debit their bank account by ACH' };
 const PURPOSE = { scheduled: 'scheduled payment', pastdue: 'past-due amount', paydown: 'extra paydown', payoff: 'full payoff' };
 // Customer tells us about a payment. Saved as a pending request; accounting and underwriting are emailed.
-export async function requestPayment(fd) {
-  const { sb, profile } = await whoami();
-  if (profile?.role !== 'customer' || !profile.account_id) redirect('/');
+export async function requestPayment(x, y) {
+  const [asId, fd] = y === undefined ? [null, x] : [x, y];
+  const { sb, db, profile, back, test } = await actor(asId);
   const amount = Number(String(fd.get('amount') || '').replace(/[$,\s]/g, ''));
   const method = METHOD[fd.get('method')] ? fd.get('method') : null, purpose = PURPOSE[fd.get('purpose')] ? fd.get('purpose') : 'scheduled';
   const date = String(fd.get('date') || '');
-  if (!(amount > 0) || !method || !/^\d{4}-\d{2}-\d{2}$/.test(date)) redirect('/portal?err=' + encodeURIComponent('Enter the amount, the date and how you are paying.'));
-  if (fd.get('method') === 'ach_debit' && fd.get('authorize') !== 'yes') redirect('/portal?err=' + encodeURIComponent('Tick the box to authorize the debit.'));
+  if (!(amount > 0) || !method || !/^\d{4}-\d{2}-\d{2}$/.test(date)) redirect(back + 'err=' + encodeURIComponent('Enter the amount, the date and how you are paying.'));
+  if (fd.get('method') === 'ach_debit' && fd.get('authorize') !== 'yes') redirect(back + 'err=' + encodeURIComponent('Tick the box to authorize the debit.'));
   const note = String(fd.get('note') || '').slice(0, 500) || null, target = String(fd.get('target') || '').slice(0, 64) || null;
-  const { error } = await sb.from('requests').insert({ account_id: profile.account_id, kind: 'payment', amount, method, pay_date: date, purpose, target, note });
-  if (error) redirect('/portal?err=' + encodeURIComponent(error.message));
+  const { error } = await db.from('requests').insert({ account_id: profile.account_id, kind: 'payment', amount, method, pay_date: date, purpose, target, note });
+  if (error) redirect(back + 'err=' + encodeURIComponent(error.message));
   const { data: a } = await sb.from('accounts').select('name,deal_id').eq('id', profile.account_id).single();
   const money = '$' + amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const site = process.env.NEXT_PUBLIC_SITE_URL || 'https://portal.trueline.capital';
   await notifyStaff(`Payment request: ${a?.deal_id || ''} ${a?.name || ''} ${money} (${method === 'wire' ? 'wire' : method === 'ach_push' ? 'ACH from client' : 'debit by ACH'})`,
     [`${a?.name || 'A customer'} (${a?.deal_id || ''}) ${METHOD[method]}.`, `Amount: ${money}`, `Date: ${date}`, `For: ${PURPOSE[purpose]}${target && target !== 'prorata' ? ' (one draw)' : ''}`, note ? `Note: ${note}` : '', `Requested by: ${profile.email || ''}`].filter(Boolean),
     `${site}/admin/accounts/${profile.account_id}`);
-  redirect('/portal?' + new URLSearchParams({ ok: method === 'ach_debit' ? 'Debit request sent. We will confirm before the money is taken.' : 'Thanks. We have let our team know the payment is coming.' }));
+  redirect(back + new URLSearchParams({ ok: method === 'ach_debit' ? 'Debit request sent. We will confirm before the money is taken.' : 'Thanks. We have let our team know the payment is coming.' }));
 }
 
 // Client confirms a paydown offer we wrote up. Records how they'll pay, and a debit request if they want to be debited.
-export async function acceptOffer(fd) {
-  const { sb, profile } = await whoami();
-  if (profile?.role !== 'customer' || !profile.account_id) redirect('/');
+export async function acceptOffer(x, y) {
+  const [asId, fd] = y === undefined ? [null, x] : [x, y];
+  const { sb, db, profile, back, test } = await actor(asId);
   const how = METHOD[fd.get('method')] ? fd.get('method') : null, oid = String(fd.get('offer_id') || '');
-  if (!how) redirect('/portal?err=' + encodeURIComponent('Choose how you will pay.'));
-  if (how === 'ach_debit' && fd.get('authorize') !== 'yes') redirect('/portal?err=' + encodeURIComponent('Tick the box to authorize the debit.'));
+  if (!how) redirect(back + 'err=' + encodeURIComponent('Choose how you will pay.'));
+  if (how === 'ach_debit' && fd.get('authorize') !== 'yes') redirect(back + 'err=' + encodeURIComponent('Tick the box to authorize the debit.'));
   const { data: o } = await sb.from('offers').select('*').eq('id', oid).maybeSingle();
-  if (!o) redirect('/portal?err=' + encodeURIComponent('That offer is no longer available.'));
-  const { error } = await sb.rpc('accept_offer', { oid, how });
-  if (error) redirect('/portal?err=' + encodeURIComponent(error.message));
+  if (!o) redirect(back + 'err=' + encodeURIComponent('That offer is no longer available.'));
+  const { error } = test
+    ? await db.from('offers').update({ status: 'accepted', accepted_at: new Date().toISOString(), accept_method: how, accepted_by: profile.email }).eq('id', oid).eq('account_id', profile.account_id).eq('status', 'offered')
+    : await sb.rpc('accept_offer', { oid, how });
+  if (error) redirect(back + 'err=' + encodeURIComponent(error.message));
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-  await sb.from('requests').insert({ account_id: profile.account_id, kind: 'payment', amount: Number(o.cash_amount), method: how, pay_date: o.pay_by && o.pay_by > today ? o.pay_by : today,
+  await db.from('requests').insert({ account_id: profile.account_id, kind: 'payment', amount: Number(o.cash_amount), method: how, pay_date: o.pay_by && o.pay_by > today ? o.pay_by : today,
     purpose: 'paydown', target: o.target, note: `Confirmed paydown offer${Number(o.discount) > 0 ? ` with a $${Number(o.discount).toFixed(2)} discount` : ''}` });
   const m = (x) => '$' + Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   await tellStaff(sb, profile, `Paydown offer confirmed: ${m(o.cash_amount)}`, [`Confirmed the paydown offer: pays ${m(o.cash_amount)}${o.pay_by ? ` by ${o.pay_by}` : ''}${Number(o.discount) > 0 ? `, discount ${m(o.discount)}` : ''}.`, `Paying by: ${METHOD[how].replace(/^asked us to /, '')}`]);
-  redirect('/portal?' + new URLSearchParams({ ok: 'Thanks, your paydown is confirmed. We will apply the discount once your payment arrives.' }));
+  redirect(back + new URLSearchParams({ ok: 'Thanks, your paydown is confirmed. We will apply the discount once your payment arrives.' }));
 }
 
 // The client signs a contract sent to them: typed name + consent. Recorded with time, IP and browser; the signed PDF
