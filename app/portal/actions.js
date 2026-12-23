@@ -1,5 +1,6 @@
 'use server';
 import { redirect } from 'next/navigation';
+import { after } from 'next/server';
 import { whoami } from '@/lib/supabase/server';
 import { notifyStaff } from '@/lib/notify';
 import { headers } from 'next/headers';
@@ -24,9 +25,9 @@ async function actor(asId) {
 }
 
 async function tellStaff(sb, profile, subject, lines) {
-  const { data: a } = await sb.from('accounts').select('name,deal_id').eq('id', profile.account_id).single();
+  const { data: a } = await (supabaseAdmin() || sb).from('accounts').select('name,deal_id').eq('id', profile.account_id).single();
   const site = process.env.NEXT_PUBLIC_SITE_URL || 'https://portal.trueline.capital';
-  await notifyStaff(`${subject} · ${a?.deal_id || ''} ${a?.name || ''}`, [`${a?.name || 'A customer'} (${a?.deal_id || ''}):`, ...lines.filter(Boolean), `Requested by: ${profile.email || ''}`], `${site}/admin/accounts/${profile.account_id}`);
+  await (notifyStaff(`${subject} · ${a?.deal_id || ''} ${a?.name || ''}`, [`${a?.name || 'A customer'} (${a?.deal_id || ''}):`, ...lines.filter(Boolean), `Requested by: ${profile.email || ''}`], `${site}/admin/accounts/${profile.account_id}`));
 }
 
 // Runs as the customer; the database only lets them add a pending request on their own account.
@@ -49,9 +50,9 @@ export async function requestDraw(x, y) {
   const note = String(fd.get('note') || '').slice(0, 500) || null;
   const { error } = await db.from('requests').insert({ account_id: profile.account_id, kind: 'draw', amount, note, confirmation });
   const m = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2 });
-  if (!error) await tellStaff(sb, profile, `Draw request: ${m(amount)}`, [`Asked for a draw of ${m(amount)} (${doc.kind === 'mca' ? 'Draw Confirmation' : 'Loan Confirmation'} ${doc.number}).`,
+  if (!error) after(() => tellStaff(sb, profile, `Draw request: ${m(amount)}`, [`Asked for a draw of ${m(amount)} (${doc.kind === 'mca' ? 'Draw Confirmation' : 'Loan Confirmation'} ${doc.number}).`,
     `Net funded ${m(doc.terms.net)} after ${m(doc.terms.fee + doc.terms.orig)} fees; adds ${m(doc.terms.pay)} ${doc.terms.freq}, new total ${m(doc.total)}.`,
-    `Confirmation accepted by ${name}${title ? ', ' + title : ''}.`, note ? `Note: ${note}` : '']);
+    `Confirmation accepted by ${name}${title ? ', ' + title : ''}.`, note ? `Note: ${note}` : '']));
   redirect(back + new URLSearchParams(error ? { err: error.message } : { ok: `Request sent with your ${doc.kind === 'mca' ? 'draw confirmation' : 'loan confirmation'} ${doc.number}. Our team will review it and confirm.` }));
 }
 
@@ -62,7 +63,7 @@ export async function requestPaydown(x, y) {
   if (!(amount > 0)) redirect(back + 'err=Enter+an+amount');
   const effect = fd.get('effect') === 'shorten' ? 'keep the payment and finish sooner' : 'lower the weekly payment';
   const { error } = await db.from('requests').insert({ account_id: profile.account_id, kind: 'paydown', amount, target: String(fd.get('target') || 'prorata').slice(0, 64), note: 'Wants to ' + effect });
-  if (!error) await tellStaff(sb, profile, `Paydown request: $${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, [`Asked to pay down $${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} and ${effect}.`]);
+  if (!error) after(() => tellStaff(sb, profile, `Paydown request: $${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, [`Asked to pay down $${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} and ${effect}.`]));
   redirect(back + new URLSearchParams(error ? { err: error.message } : { ok: 'Paydown request sent. We will confirm the amount and how to pay.' }));
 }
 
@@ -83,9 +84,9 @@ export async function requestPayment(x, y) {
   const { data: a } = await sb.from('accounts').select('name,deal_id').eq('id', profile.account_id).single();
   const money = '$' + amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const site = process.env.NEXT_PUBLIC_SITE_URL || 'https://portal.trueline.capital';
-  await notifyStaff(`Payment request: ${a?.deal_id || ''} ${a?.name || ''} ${money} (${method === 'wire' ? 'wire' : method === 'ach_push' ? 'ACH from client' : 'debit by ACH'})`,
+  after(() => notifyStaff(`Payment request: ${a?.deal_id || ''} ${a?.name || ''} ${money} (${method === 'wire' ? 'wire' : method === 'ach_push' ? 'ACH from client' : 'debit by ACH'})`,
     [`${a?.name || 'A customer'} (${a?.deal_id || ''}) ${METHOD[method]}.`, `Amount: ${money}`, `Date: ${date}`, `For: ${PURPOSE[purpose]}${target && target !== 'prorata' ? ' (one draw)' : ''}`, note ? `Note: ${note}` : '', `Requested by: ${profile.email || ''}`].filter(Boolean),
-    `${site}/admin/accounts/${profile.account_id}`);
+    `${site}/admin/accounts/${profile.account_id}`));
   redirect(back + new URLSearchParams({ ok: method === 'ach_debit' ? 'Debit request sent. We will confirm before the money is taken.' : 'Thanks. We have let our team know the payment is coming.' }));
 }
 
@@ -106,7 +107,7 @@ export async function acceptOffer(x, y) {
   await db.from('requests').insert({ account_id: profile.account_id, kind: 'payment', amount: Number(o.cash_amount), method: how, pay_date: o.pay_by && o.pay_by > today ? o.pay_by : today,
     purpose: 'paydown', target: o.target, note: `Confirmed paydown offer${Number(o.discount) > 0 ? ` with a $${Number(o.discount).toFixed(2)} discount` : ''}` });
   const m = (x) => '$' + Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  await tellStaff(sb, profile, `Paydown offer confirmed: ${m(o.cash_amount)}`, [`Confirmed the paydown offer: pays ${m(o.cash_amount)}${o.pay_by ? ` by ${o.pay_by}` : ''}${Number(o.discount) > 0 ? `, discount ${m(o.discount)}` : ''}.`, `Paying by: ${METHOD[how].replace(/^asked us to /, '')}`]);
+  after(() => tellStaff(sb, profile, `Paydown offer confirmed: ${m(o.cash_amount)}`, [`Confirmed the paydown offer: pays ${m(o.cash_amount)}${o.pay_by ? ` by ${o.pay_by}` : ''}${Number(o.discount) > 0 ? `, discount ${m(o.discount)}` : ''}.`, `Paying by: ${METHOD[how].replace(/^asked us to /, '')}`]));
   redirect(back + new URLSearchParams({ ok: 'Thanks, your paydown is confirmed. We will apply the discount once your payment arrives.' }));
 }
 
@@ -145,7 +146,7 @@ export async function signContract(fd) {
     .eq('id', c.id).in('status', ['sent', 'partly_signed']);
   if (error) fail(error.message);
   if (complete) await admin.from('account_docs').insert({ account_id: c.account_id, kind: 'agreement', file_path: path, file_name: `${c.title} (signed).pdf`.slice(0, 120), uploaded_by: 'Signed in portal' });
-  await tellStaff(sb, profile, `${complete ? 'Contract signed' : 'Contract partly signed'}: ${c.title}`, [`${slot.name} signed the ${c.title}.`, complete ? 'All signers have signed. The signed copy is saved under Documents on the deal.' : `Still waiting for: ${open.filter((s) => s.slot !== slot.slot).map((s) => s.name).join(', ')}.`]);
+  after(() => tellStaff(sb, profile, `${complete ? 'Contract signed' : 'Contract partly signed'}: ${c.title}`, [`${slot.name} signed the ${c.title}.`, complete ? 'All signers have signed. The signed copy is saved under Documents on the deal.' : `Still waiting for: ${open.filter((s) => s.slot !== slot.slot).map((s) => s.name).join(', ')}.`]));
   redirect('/portal?' + new URLSearchParams({ ok: complete ? 'Thank you, the agreement is signed. You can download your signed copy below.' : 'Thank you, your signature is recorded. We are waiting for the other signer.' }) + '#sign');
 }
 
@@ -169,7 +170,7 @@ export async function confirmDraw(fd) {
   const confirmation = { ...doc, offer: req.confirmation.offer, signed: { name, title, email: profile.email, at: new Date().toISOString(), ip: (h.get('x-forwarded-for') || '').split(',')[0].trim() || null, ua: (h.get('user-agent') || '').slice(0, 300), sha256 } };
   const { error } = await supabaseAdmin().from('requests').update({ confirmation }).eq('id', req.id).eq('account_id', profile.account_id).eq('status', 'pending');
   const m = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2 });
-  if (!error) await tellStaff(sb, profile, `New money confirmed: ${m(amount)}`, [`Confirmed the ${m(amount)} ${doc.kind === 'mca' ? 'draw' : 'loan'} you sent (${doc.kind === 'mca' ? 'Draw Confirmation' : 'Loan Confirmation'} ${doc.number}).`,
-    `Accepted by ${name}${title ? ', ' + title : ''}. Approve it under Customer requests, then record the draw.`]);
+  if (!error) after(() => tellStaff(sb, profile, `New money confirmed: ${m(amount)}`, [`Confirmed the ${m(amount)} ${doc.kind === 'mca' ? 'draw' : 'loan'} you sent (${doc.kind === 'mca' ? 'Draw Confirmation' : 'Loan Confirmation'} ${doc.number}).`,
+    `Accepted by ${name}${title ? ', ' + title : ''}. Approve it under Customer requests, then record the draw.`]));
   redirect('/portal?' + new URLSearchParams(error ? { err: error.message } : { ok: `Confirmed. Our team will fund it and let you know.` }));
 }
