@@ -1,3 +1,4 @@
+import { instrRecipients } from '@/lib/notify';
 import Link from 'next/link';
 import { compute } from '@/lib/engine.mjs';
 import { bankMap, dailyData, nextBizDay } from '@/lib/ach.mjs';
@@ -64,7 +65,7 @@ export default async function DealChanges({ sb, list, userId, mine, base, days =
   let form = null;
   if (sel) {
     const banks = (bk || []).filter((b) => b.account_id === sel.id).sort((x, y) => (y.is_primary ? 1 : 0) - (x.is_primary ? 1 : 0));
-    form = <InstrSteps action={addInstructionSet} accountId={sel.id} today={today} ctx={ctxOf(sel.id)} bounce={q.bounce || ''} back={base}
+    form = <InstrSteps recipients={await instrRecipients([sel.underwriterEmail])} action={addInstructionSet} accountId={sel.id} today={today} ctx={ctxOf(sel.id)} bounce={q.bounce || ''} back={base}
       banks={banks.map((b) => ({ id: b.id, label: label[b.id] }))}
       returned={sel.payments.filter((p) => p.status === 'returned').sort((x, y) => (x.date < y.date ? 1 : -1)).map((p) => ({ id: p.id, label: `${fdate(p.date)} · ${money(p.amount)} · ${p.retCode || 'returned'}` }))} />;
   }

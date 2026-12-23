@@ -1,3 +1,4 @@
+import { instrRecipients } from '@/lib/notify';
 import { money, fdate } from '@/lib/fmt';
 import { addInstructionSet, cancelInstruction } from '@/app/admin/actions';
 import InstrSteps from './instr-steps';
@@ -27,7 +28,7 @@ export default async function Instructions({ sb, a, c, bounce, canAdd, today }) 
   const next = c.nextDate ? `${fdate(c.nextDate)}, ${money(c.nextAmt)}` : 'none scheduled';
   return (<>
     <div className="sub small">Stop debits, change the payment, resume the regular payment, add a one-time debit (for example, re-debit a bounce), or debit another account, all picked from lists. Several steps can be saved together; accounting and underwriting get one email listing them. Each one is stamped with who entered it and when, and can't be edited or deleted: to undo one, cancel it, which is recorded too. The payment schedule, the customer's portal and the daily debit list (and so the ACH file) follow them straight away. Next payment now: <b>{next}</b>.</div>
-    {canAdd && <InstrSteps action={addInstructionSet} accountId={a.id} today={today} ctx={ctx} bounce={bounce || ''}
+    {canAdd && <InstrSteps recipients={await instrRecipients([a.underwriterEmail])} action={addInstructionSet} accountId={a.id} today={today} ctx={ctx} bounce={bounce || ''}
       banks={banks.map((b) => ({ id: b.id, label: label[b.id] }))} returned={returned.map((p) => ({ id: p.id, label: `${fdate(p.date)} · ${money(p.amount)} · ${p.retCode || 'returned'}` }))} />}
     <details className="fold" open={(a.changes || []).length > 0} style={{ marginTop: 12 }}><summary className="small"><b>Payment calendar</b> <span className="sub">· with every active instruction applied</span></summary><DebitCalendar a={a} banks={bankMap(bk)} today={today} /></details>
     <table className="tight" style={{ marginTop: 12 }}><thead><tr><th>Entered</th><th>Instruction</th><th>Dates</th><th className="num">Amount</th><th>Account</th><th>By</th><th>Reason</th><th>Status</th><th /></tr></thead><tbody>

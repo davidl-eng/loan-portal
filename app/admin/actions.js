@@ -7,6 +7,7 @@ import { staffOnly } from './guard';
 import { loadOne } from '@/lib/data';
 import { todayNY } from '@/lib/fmt';
 import { abaOk } from '@/lib/ach.mjs';
+import { isBiz, nextBiz, d2n, n2d } from '@/lib/engine.mjs';
 
 // Every write runs as the signed-in staff member, so the database's access rules and audit log apply.
 const n = (v) => { const x = Number(String(v ?? '').replace(/[$,%\s]/g, '')); return Number.isFinite(x) ? x : NaN; };
@@ -437,6 +438,7 @@ export async function addInstructionSet(fd) {
       }
     } else end = null;
     if (['amount', 'extra'].includes(kind) && !(amount > 0)) to({ err: L + 'enter the amount' });
+    if (kind === 'extra' && !isBiz(d2n(start))) to({ err: L + `${start} is a weekend or bank holiday; the next business day is ${n2d(nextBiz(d2n(start)))}` });
     rows.push({ account_id: id, kind, start_date: start, end_date: end, amount: ['amount', 'extra'].includes(kind) ? Math.round(amount * 100) / 100 : null,
       bank_account_id: ['skip', 'resume'].includes(kind) ? null : bank, payment_id: fd.get('payment_id') || null, note, requested_by: profile.id });
   }
@@ -451,9 +453,9 @@ export async function addInstructionSet(fd) {
   const ctx = regularOf((await loadOne(sb, id)).a, todayNY());
   const m = instructionEmail({ ctx, dealId: acc?.deal_id, name: acc?.name, steps: rows, bank: label, by: profile.email, note, bounce,
     when: new Date().toLocaleString('en-US', { timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short' }), link: `https://portal.trueline.capital/admin/accounts/${id}#instructions` });
-  const r = await emailInstructionSet({ ...m, extra: [acc?.underwriter_email] });
+  const r = await emailInstructionSet({ ...m, extra: [acc?.underwriter_email], only: fd.get('pick_emails') ? fd.getAll('to_email') : null });
   revalidatePath(`/admin/accounts/${id}`);
-  to({ ok: `${rows.length} step${rows.length === 1 ? '' : 's'} saved; the schedule and the debit list are updated. ${r.sent ? `Emailed ${r.n} people in accounting and underwriting.` : `Email not sent: ${r.why}.`}` });
+  to({ ok: `${rows.length} step${rows.length === 1 ? '' : 's'} saved; the schedule and the debit list are updated. ${r.sent ? `Emailed ${r.n} ${r.n === 1 ? 'person' : 'people'}.` : `Email not sent: ${r.why}.`}` });
 }
 export async function cancelInstruction(fd) {
   const { sb, profile } = await staffOnly();

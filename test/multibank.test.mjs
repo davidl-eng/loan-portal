@@ -41,7 +41,8 @@ import { regularOf } from '../lib/instrtext.mjs';
 test('each step says what happens after it ends', () => {
   const a = deal([{ kind: 'amount', start: '2026-12-18', end: '2026-12-25', amount: 250 }]);
   const ctx = regularOf(a, '2026-12-18');
-  assert.deepEqual(ctx, { normal: 500, per: 'a day' });
+  assert.deepEqual({ normal: ctx.normal, per: ctx.per }, { normal: 500, per: 'a day' });
+  assert.ok(!ctx.dates.includes('2026-12-25') && !ctx.dates.includes('2026-12-19'), 'payment dates skip the holiday and weekends');
   assert.equal(stepText({ kind: 'amount', start_date: '2026-12-18', end_date: '2026-12-25', amount: 250 }, {}, ctx),
     'Debit $250.00 per payment Dec 18, 2026 to Dec 25, 2026. After Dec 25, 2026 debits go back to the regular $500.00 a day.');
   assert.match(stepText({ kind: 'skip', start_date: '2026-12-21', end_date: '2026-12-22' }, {}, ctx), /Payments resume after Dec 22, 2026 at the regular \$500\.00 a day; the skipped payments are added to the end/);
