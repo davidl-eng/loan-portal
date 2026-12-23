@@ -38,7 +38,10 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
           return <div key={d.id} style={{ marginTop: 8 }}>{d.disbursed
             ? <><b>✓ Sent: {T(a, 'draw')} #{i + 1}, {money(p.net)}</b> was sent to your bank account on {fdate(d.date)}{d.disbursedRef ? ` (${d.disbursedRef})` : ''}.</>
             : <><b>Approved: {T(a, 'draw')} #{i + 1} for {money(d.amount)}</b>. We&apos;re sending <b>{money(p.net)}</b>{fee > 0.004 ? ` (after the ${money(fee)} fee)` : ''} by ACH to your bank account on file, dated <b>{fdate(d.date)}</b>.
-              <div className="sub small">ACH deposits usually show the same day; allow until the end of the next business day. Your {T(a, 'payment').toLowerCase()}s for it start {(() => { const f = c.inst.filter((x) => x.drawId === d.id).map((x) => x.date).sort()[0]; return f ? fdate(f) : 'on your next scheduled date'; })()}.</div></>}</div>; })}
+              <div className="sub small">ACH deposits usually show the same day; allow until the end of the next business day.</div>
+              {(() => { const f = c.inst.filter((x) => x.drawId === d.id).map((x) => x.date).sort()[0]; if (!f) return null;
+                const tot = r2(c.inst.filter((x) => x.date === f).reduce((t, x) => t + x.due, 0)), word = `${freqWord(a)} ${T(a, 'payment').toLowerCase()}`;
+                return <div className="small" style={{ marginTop: 4 }}>Your new {word}, including this {T(a, 'draw').toLowerCase()}: <b>{money(tot)}</b>, starting <b>{fdate(f)}</b>. See <a href="#my-draws">My draws</a> below for the adjusted {T(a, 'payment').toLowerCase()} on each {T(a, 'draw').toLowerCase()}.</div>; })()}</>}</div>; })}
         {declined.map((x) => <div key={x.id} style={{ marginTop: 8 }}><b>Not approved:</b> your request for {money(Number(x.amount))} on {fdate(String(x.created_at).slice(0, 10))}. Please contact us if you have questions.</div>)}
       </div>;
     })()}
@@ -50,7 +53,7 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
       draws={a.draws.map((d, i) => ({ id: d.id, n: i + 1, owed: c.perDraw[d.id].remaining > 0.004 ? c.perDraw[d.id].payoff : 0 }))} instructions={instructions} word={T(a, 'payment').toLowerCase()}
       disabled={!actions || a.status === 'closed'} pending={requests.filter((x) => x.kind === 'payment' && x.status === 'pending')} />}
     </div>
-    <div className="card" style={{ marginTop: 16 }}><h2>My draws</h2><DrawTable a={a} c={c} /></div>
+    <div className="card" id="my-draws" style={{ marginTop: 16 }}><h2>My draws</h2><DrawTable a={a} c={c} /></div>
     <div className="card" style={{ marginTop: 16 }}><h2>My {T(a, 'payments').toLowerCase()}</h2><PaymentTable a={a} c={c} /></div>
     {a.payments.length > 0 && a.product !== 'mca' && <details className="card fold" style={{ marginTop: 16 }}><summary><b>How each {T(a, 'payment').toLowerCase()} was applied to each draw</b></summary><div style={{ marginTop: 10 }}><DrawLedger a={a} c={c} /></div></details>}
     {c.payoff > 0.004 && <details className="card fold" style={{ marginTop: 16 }}>
