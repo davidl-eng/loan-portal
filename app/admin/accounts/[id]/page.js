@@ -182,7 +182,7 @@ export default async function Account({ params, searchParams }) {
           <td><form action={deleteFee}><Hidden /><input type="hidden" name="fee_id" value={f.id} /><ConfirmButton className="btn s d" message="Delete this fee?">Delete</ConfirmButton></form></td></tr>)}</tbody></table></div>}</Fold></>}
 
       {['owner', 'accounting'].includes(profile.role) && <Fold title="Bank account & voided check" id="bank-fold"><BankCard sb={sb} accountId={a.id} /></Fold>}
-      <Fold title="Business & documents" id="docs-fold" open={!!q.undo_doc}><DealInfoDocs sb={sb} a={a} canDelete={['owner', 'accounting', 'underwriting'].includes(profile.role)} undo={q.undo_doc ? { doc: q.undo_doc, was: q.undo_was === 'yes' ? 'yes' : 'no' } : null} /></Fold>
+      <Fold title="Business & documents" id="docs-fold" open={q.undo_ids != null}><DealInfoDocs sb={sb} a={a} canDelete={['owner', 'accounting', 'underwriting'].includes(profile.role)} undo={q.undo_ids != null ? { ids: String(q.undo_ids).split(',').filter(Boolean), on: String(q.undo_on || '').split(',').filter(Boolean), msg: String(q.undo_msg || '').slice(0, 120) } : null} /></Fold>
       <Fold title="Contracts" id="contracts-fold" sub="generate, send to sign, signed copies"><Contracts sb={sb} a={a} role={profile.role} /></Fold>
       <Fold title="Letters" id="letters-fold" sub="zero balance, early payoff, payoff"><DealLetters sb={sb} a={a} c={c} /></Fold>
       <Fold title="Broker & syndication"><SyndicationCard sb={sb} r={r} canEdit={['owner', 'accounting', 'underwriting'].includes(profile.role)} /></Fold>

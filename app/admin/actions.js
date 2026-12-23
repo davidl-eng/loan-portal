@@ -551,13 +551,18 @@ export async function fillEntity(fd) {
 }
 
 // Underwriting chooses which deal documents the merchant can open on their screen.
-export async function shareDealDoc(fd) {
-  const { sb } = await staffOnly(); const id = String(fd.get('account_id') || '');
-  const on = fd.get('shared') === 'yes', doc = String(fd.get('doc_id') || '');
-  const { error } = await sb.from('account_docs').update({ shared: on }).eq('id', doc).eq('account_id', id);
+// Saves which of a deal's documents the merchant can see, all at once. The page then offers Undo (the previous state).
+export async function saveDocSharing(fd) {
+  const { sb, profile } = await staffOnly(); const id = String(fd.get('account_id') || '');
+  if (!['owner', 'accounting', 'underwriting'].includes(profile.role)) back(id, { err: 'Only owner, accounting or underwriting can change what the merchant sees.' });
+  const ids = fd.getAll('ids').map(String), on = new Set(fd.getAll('on').map(String));
+  const { data: cur } = await sb.from('account_docs').select('id,shared').eq('account_id', id).in('id', ids.length ? ids : ['00000000-0000-0000-0000-000000000000']);
+  const show = (cur || []).filter((d) => on.has(d.id) && !d.shared).map((d) => d.id), hide = (cur || []).filter((d) => !on.has(d.id) && d.shared).map((d) => d.id);
+  for (const [list, v] of [[show, true], [hide, false]]) if (list.length) { const { error } = await sb.from('account_docs').update({ shared: v }).eq('account_id', id).in('id', list); if (error) back(id, { err: error.message }); }
   revalidatePath(`/admin/accounts/${id}`);
-  // after a change, the Documents section opens with an Undo button (which puts it back the way it was)
-  redirect(`/admin/accounts/${id}?${new URLSearchParams(error ? { err: error.message } : fd.get('is_undo') ? { ok: 'Undone.' } : { undo_doc: doc, undo_was: on ? 'no' : 'yes' })}#docs-fold`);
+  const was = (cur || []).filter((d) => d.shared).map((d) => d.id);
+  const msg = [show.length && `${show.length} now visible to the merchant`, hide.length && `${hide.length} hidden`].filter(Boolean).join(', ') || 'No changes';
+  redirect(`/admin/accounts/${id}?${new URLSearchParams(fd.get('is_undo') ? { ok: 'Undone.' } : { undo_ids: (cur || []).map((d) => d.id).join(','), undo_on: was.join(','), undo_msg: msg })}#docs-fold`);
 }
 
 // New money from underwriting: the draw confirmation is filled in from the deal (with any factor, payments or fee set here)
