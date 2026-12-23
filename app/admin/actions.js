@@ -8,6 +8,7 @@ import { loadOne } from '@/lib/data';
 import { todayNY } from '@/lib/fmt';
 import { abaOk } from '@/lib/ach.mjs';
 import { isBiz, nextBiz, d2n, n2d } from '@/lib/engine.mjs';
+import { drawTerms } from '@/lib/drawconfirm.mjs';
 
 // Every write runs as the signed-in staff member, so the database's access rules and audit log apply.
 const n = (v) => { const x = Number(String(v ?? '').replace(/[$,%\s]/g, '')); return Number.isFinite(x) ? x : NaN; };
@@ -185,8 +186,27 @@ export async function decideRequest(fd) {
     if (error) back(id, { err: error.message });
     paymentId = p.id;
   }
+  // An approved draw request becomes the draw itself, on the terms the merchant accepted. It isn't funded yet, so it waits
+  // in Accounting → ACH as a credit and goes out in the next ACH file (marked funded when that file is sent).
+  let drawNo = null, drawDate = null;
+  if (status === 'approved' && req.kind === 'draw') {
+    const cur = await loadOne(sb, id), amount = Number(req.amount);
+    if (!cur || cur.a.status !== 'active') back(id, { err: 'This account is not active, so the draw cannot be added.' });
+    if (amount > cur.c.available + 0.004) back(id, { err: `The draw is more than the ${cur.c.available.toFixed(2)} available now.` });
+    const over = req.confirmation?.offer?.over || {}, t = req.confirmation?.terms || drawTerms(cur.a, amount, todayNY(), over);
+    const byRate = !(Number(over.factor) >= 1) && cur.a.defRate > 0, soonest = n2d(nextBiz(d2n(todayNY())));
+    drawDate = t.funding && t.funding > soonest ? t.funding : soonest;
+    const { error: de } = await sb.from('draws').insert({ account_id: id, draw_date: drawDate, amount, term: Number(t.n) || cur.a.defTerm,
+      rate: byRate ? cur.a.defRate : 0, factor: byRate ? null : Number(t.factor) || null, pay_amount: byRate ? null : Number(t.pay) || null,
+      fee_pct: amount > 0 ? Math.round((Number(t.fee) || 0) / amount * 1e6) / 1e6 : 0,
+      note: `From draw request${req.confirmation?.number ? ' ' + req.confirmation.number : ''}` });
+    if (de) back(id, { err: de.message });
+    drawNo = cur.a.draws.length + 1;
+  }
   const { error } = await sb.from('requests').update({ status, decided_by: user.id, decided_at: new Date().toISOString(), payment_id: paymentId }).eq('id', req.id).eq('status', 'pending');
   if (error) back(id, { err: error.message });
+  revalidatePath(`/admin/accounts/${id}`);
+  if (drawNo) back(id, { ok: `Draw #${drawNo} added for ${drawDate}. It's waiting to be funded: it shows in Accounting → Daily ACH file as a draw credit and goes out in the next ACH file.` });
   back(id, { ok: paymentId ? `Debit queued for ${req.pay_date && req.pay_date > todayNY() ? req.pay_date : 'today'}: it's a pending ACH payment and will be in the next ACH file.`
     : 'Request ' + (req.kind === 'payment' && status === 'approved' ? 'acknowledged. Record the payment when it arrives.' : status + (status === 'approved' ? '. Add the draw or paydown below to post it.' : '')) });
 }
