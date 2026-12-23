@@ -16,6 +16,7 @@ export default async function MyConfirmation({ params }) {
   if (!x?.confirmation) notFound();
   return (<><Header who={user.email} /><main style={{ maxWidth: 820 }}>
     <div className="row" style={{ justifyContent: 'space-between' }}><Link href="/portal" className="small">← Back to my account</Link><span className="sub small">Print or save as PDF with Ctrl+P (⌘P on a Mac)</span></div>
+    <h1 style={{ marginTop: 8 }}>{x.confirmation.kind === 'mca' ? 'Draw Confirmation' : 'Loan Confirmation'} {x.confirmation.number}</h1>
     <div className="card" style={{ marginTop: 12 }}><DrawConfirmDoc d={x.confirmation} signed /></div>
     <AcceptanceRecord x={x.confirmation} />
   </main></>);

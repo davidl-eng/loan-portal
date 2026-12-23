@@ -25,7 +25,7 @@ export async function requestDraw(fd) {
   const amount = Math.round(Number(String(fd.get('amount') || '').replace(/[$,\s]/g, '')) * 100) / 100;
   if (!(amount > 0)) redirect('/portal?err=Enter+an+amount');
   const name = String(fd.get('signer_name') || '').trim().slice(0, 100), title = String(fd.get('signer_title') || '').trim().slice(0, 80);
-  if (fd.get('confirm') !== 'yes' || name.length < 3) redirect('/portal?err=' + encodeURIComponent('Type your name and tick the box to confirm the draw confirmation.'));
+  if (fd.get('confirm') !== 'yes' || name.length < 3) redirect('/portal?err=' + encodeURIComponent('Type your name and tick the box to accept the confirmation.'));
   const r = await loadOne(sb, profile.account_id);
   if (!r || r.a.status !== 'active') redirect('/portal?err=' + encodeURIComponent('Draws are not available on this account right now.'));
   if (amount > r.c.available + 0.004) redirect('/portal?err=' + encodeURIComponent(`That is more than the $${r.c.available.toLocaleString('en-US', { minimumFractionDigits: 2 })} available.`));
@@ -39,7 +39,7 @@ export async function requestDraw(fd) {
   if (!error) await tellStaff(sb, profile, `Draw request: ${m(amount)}`, [`Asked for a draw of ${m(amount)} (${doc.kind === 'mca' ? 'Draw Confirmation' : 'Loan Confirmation'} ${doc.number}).`,
     `Net funded ${m(doc.terms.net)} after ${m(doc.terms.fee + doc.terms.orig)} fees; adds ${m(doc.terms.pay)} ${doc.terms.freq}, new total ${m(doc.total)}.`,
     `Confirmation accepted by ${name}${title ? ', ' + title : ''}.`, note ? `Note: ${note}` : '']);
-  redirect('/portal?' + new URLSearchParams(error ? { err: error.message } : { ok: `Request sent with your draw confirmation ${doc.number}. Our team will review it and confirm.` }));
+  redirect('/portal?' + new URLSearchParams(error ? { err: error.message } : { ok: `Request sent with your ${doc.kind === 'mca' ? 'draw confirmation' : 'loan confirmation'} ${doc.number}. Our team will review it and confirm.` }));
 }
 
 export async function requestPaydown(fd) {
