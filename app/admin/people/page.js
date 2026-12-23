@@ -16,7 +16,7 @@ export default async function People({ searchParams }) {
   const { sb, profile: me } = await staffOnly();
   if (me.role !== 'owner') redirect('/admin');
   const [{ data: people }, { data: accounts }, { data: syndicators }, { data: brokers }, { data: brands }] = await Promise.all([
-    sb.from('profiles').select('id,email,full_name,role,account_id,syndicator_id,broker_id,created_at,scope_products,scope_brands').order('created_at'),
+    sb.from('profiles').select('id,email,full_name,role,account_id,syndicator_id,broker_id,created_at,scope_products,scope_brands,no_auto_email').order('created_at'),
     sb.from('accounts').select('id,deal_id,name').order('deal_id'),
     sb.from('syndicators').select('id,name').order('name'), sb.from('brokers').select('id,name').order('name'),
     sb.from('brands').select('code,name').order('sort'),
@@ -54,7 +54,9 @@ export default async function People({ searchParams }) {
               <form action={setScope} style={{ marginTop: 6 }}><input type="hidden" name="profile_id" value={p.id} />
                 <div><b>Products</b> {[['loc', 'Line of credit'], ['mca', 'MCA']].map(([v, l]) => <label key={v} style={{ display: 'inline-flex', gap: 4, marginRight: 10 }}><input type="checkbox" name="products" value={v} defaultChecked={!p.scope_products?.length || p.scope_products.includes(v)} style={{ width: 'auto' }} />{l}</label>)}</div>
                 <div style={{ marginTop: 4 }}><b>Brands</b> <span className="sub">(none ticked = all)</span><div>{(brands || []).map((b) => <label key={b.code} style={{ display: 'inline-flex', gap: 4, marginRight: 10 }}><input type="checkbox" name="brands" value={b.code} defaultChecked={!!p.scope_brands?.includes(b.code)} style={{ width: 'auto' }} />{b.name}</label>)}</div></div>
-                <button className="btn s" style={{ marginTop: 6 }}>Save what they see</button></form></details>}{p.role === 'syndicator' && <div className="sub small"><Link href={`/admin/syndication/partner?kind=syndicator&id=${p.syndicator_id}`}>{sN[p.syndicator_id]}</Link></div>}{p.role === 'broker' && <div className="sub small"><Link href={`/admin/syndication/partner?kind=broker&id=${p.broker_id}`}>{bN[p.broker_id]}</Link></div>}{p.role === 'customer' && acct[p.account_id] && <div className="sub small"><Link href={`/admin/accounts/${p.account_id}`}>{acct[p.account_id].deal_id} · {acct[p.account_id].name}</Link></div>}</td>
+                <div style={{ marginTop: 4 }}><label style={{ display: 'inline-flex', gap: 4 }}><input type="checkbox" name="no_auto_email" value="1" defaultChecked={!!p.no_auto_email} style={{ width: 'auto' }} />No automated emails (deal changes, bounce reports, customer requests)</label></div>
+                <button className="btn s" style={{ marginTop: 6 }}>Save what they see</button></form></details>}
+            {p.no_auto_email && <div className="sub small">No automated emails</div>}{p.role === 'syndicator' && <div className="sub small"><Link href={`/admin/syndication/partner?kind=syndicator&id=${p.syndicator_id}`}>{sN[p.syndicator_id]}</Link></div>}{p.role === 'broker' && <div className="sub small"><Link href={`/admin/syndication/partner?kind=broker&id=${p.broker_id}`}>{bN[p.broker_id]}</Link></div>}{p.role === 'customer' && acct[p.account_id] && <div className="sub small"><Link href={`/admin/accounts/${p.account_id}`}>{acct[p.account_id].deal_id} · {acct[p.account_id].name}</Link></div>}</td>
           <td>{fdate(p.created_at?.slice(0, 10))}</td>
           <td>{seen[p.id] ? fdate(seen[p.id].slice(0, 10)) : <span className="tag warn">Not yet</span>}
             {p.id !== me.id && <form action={resendLink} style={{ marginTop: 4 }}><input type="hidden" name="profile_id" value={p.id} />

@@ -119,6 +119,6 @@ export async function setScope(fd) {
   const brands = fd.getAll('brands').map(String).filter((x) => /^[a-z0-9-]{1,40}$/.test(x));
   const { data: p } = await sb.from('profiles').select('role').eq('id', id).maybeSingle();
   if (!p || !['accounting', 'underwriting', 'servicing'].includes(p.role)) back({ err: 'Product and brand limits apply to accounting, underwriting and servicing logins only (owners see everything).' });
-  const { error } = await sb.from('profiles').update({ scope_products: products.length && products.length < 2 ? products : null, scope_brands: brands.length ? brands : null }).eq('id', id);
+  const { error } = await sb.from('profiles').update({ scope_products: products.length && products.length < 2 ? products : null, scope_brands: brands.length ? brands : null, no_auto_email: !!fd.get('no_auto_email') }).eq('id', id);
   back(error ? { err: error.message } : { ok: `Saved: sees ${products.length === 1 ? (products[0] === 'mca' ? 'MCA only' : 'line of credit only') : 'both products'}, ${brands.length ? brands.length + ' brand' + (brands.length === 1 ? '' : 's') : 'all brands'}.` });
 }
