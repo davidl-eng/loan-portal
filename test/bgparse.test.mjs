@@ -23,3 +23,17 @@ test('finds entities, skips the borrower, vendors and SSNs', () => {
   assert.ok(!JSON.stringify(r).includes('123-45'));
   assert.equal(normEntity('Acme, L.L.C.'), 'ACME LLC');
 });
+
+import { findClearEntities, isClear } from '../lib/bgparse.mjs';
+test('CLEAR report: only the subject\'s own businesses, with state, status and type; mortgage lenders and UCC parties ignored', () => {
+  const lines = ['Table of Contents', 'Subject', 'Work Affiliations', 'Corporate Filings', 'UCC Filings', 'Real Property & Deed Transfers', 'Page 1 of 9',
+    'Report Section Summary', 'Subject (1)', 'Work Affiliations (2)', 'Quick Analysis Flags (1)', 'Corporate Filings (2)', 'UCC Filings (1)', 'Real Property & Deed Transfers (1)',
+    'Subject', 'WORK AFFILIATIONS', 'Business   Title   Email', 'SAMPLE HAULING LLC', 'SAMPLE AUTO LLC',
+    'Quick Analysis Flags',
+    'Corporate Filings', 'SAMPLE AUTO LLC', 'Filing Date:   10/15/2026', 'State of Incorporation:   WISCONSIN', 'Status:   RESTORED TO GOOD STANDING Date Effective:   04/13/2026', 'Business Type:   DOMESTIC LIMITED LIABILITY CO',
+    'Source: Corporate Detail', 'Business Name: SAMPLE HAULING LLC', 'Corporate Record', 'Filing Date: 04/14/2022', 'State of Incorporation: WI', 'Status: ACTIVE',
+    'UCC Filings', 'SECURED PARTY FUNDING LLC', 'Real Property & Deed Transfers', 'BIG MORTGAGE CORP'];
+  assert.ok(isClear(lines));
+  const e = findClearEntities(lines, ['Sample Hauling LLC']);
+  assert.deepEqual(e.map((x) => [x.name, x.state, x.status, x.type]), [['SAMPLE AUTO LLC', 'WISCONSIN', 'RESTORED TO GOOD STANDING', 'DOMESTIC LIMITED LIABILITY CO']]);
+});

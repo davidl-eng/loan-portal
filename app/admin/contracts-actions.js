@@ -24,7 +24,7 @@ export async function saveCrossEntities(fd) {
   let list = [];
   try { list = JSON.parse(String(fd.get('entities') || '[]')); } catch { back(id, { err: 'Could not read the entity list.' }); }
   const seen = new Set();
-  const clean = (Array.isArray(list) ? list : []).map((e) => ({ name: String(e?.name || e || '').replace(/\s+/g, ' ').trim().slice(0, 120), status: String(e?.status || '').slice(0, 30) }))
+  const clean = (Array.isArray(list) ? list : []).map((e) => ({ name: String(e?.name || e || '').replace(/\s+/g, ' ').trim().slice(0, 120), status: String(e?.status || '').slice(0, 30), state: String(e?.state || '').slice(0, 30), type: String(e?.type || '').slice(0, 60) }))
     .filter((e) => e.name && !seen.has(e.name.toUpperCase()) && seen.add(e.name.toUpperCase())).slice(0, 40);
   const { error } = await sb.from('accounts').update({ cross_entities: clean, org_state: str(fd, 'org_state', 40) || null }).eq('id', id);
   revalidatePath(`/admin/accounts/${id}`);

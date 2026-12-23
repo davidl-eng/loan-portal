@@ -8,7 +8,7 @@ export function EntityEditor({ accountId, entities, orgState, exclude, action })
   const [list, setList] = useState(entities || []), [name, setName] = useState(''), [sugg, setSugg] = useState(null);
   const [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [keep, setKeep] = useState(true);
   const has = (n) => list.some((e) => e.name.toUpperCase() === n.toUpperCase());
-  const add = (n, status = '') => { n = n.replace(/\s+/g, ' ').trim(); if (n && !has(n)) setList((l) => [...l, { name: n, status }]); };
+  const add = (n, status = '', state = '', type = '') => { n = n.replace(/\s+/g, ' ').trim(); if (n && !has(n)) setList((l) => [...l, { name: n, status, state, type }]); };
 
   async function readReport(file) {
     if (!file) return; setMsg('');
@@ -39,7 +39,7 @@ export function EntityEditor({ accountId, entities, orgState, exclude, action })
       <button type="button" className="btn s" onClick={() => { add(name); setName(''); }}>Add</button>
     </div>
     <table className="tight" style={{ marginTop: 8 }}><tbody>
-      {list.map((e, i) => <tr key={e.name}><td>{i + 1}.</td><td><b>{e.name}</b>{e.status && <span className="sub small"> · {e.status.toLowerCase()}</span>}</td>
+      {list.map((e, i) => <tr key={e.name}><td>{i + 1}.</td><td><b>{e.name}</b><span className="sub small">{[e.state, e.type, e.status].filter(Boolean).map((x) => ' · ' + x.toLowerCase()).join('')}</span></td>
         <td><button type="button" className="btn s" onClick={() => setList((l) => l.filter((x) => x !== e))}>Remove</button></td></tr>)}
       {!list.length && <tr><td className="empty">No cross-collateral entities yet.</td></tr>}
     </tbody></table>
@@ -53,8 +53,8 @@ export function EntityEditor({ accountId, entities, orgState, exclude, action })
       {sugg?.length > 0 && <div style={{ marginTop: 6 }}>
         {sugg.map((s, i) => <label key={s.name} className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           <input type="checkbox" checked={s.on} style={{ width: 'auto' }} onChange={(e) => setSugg((x) => x.map((y, j) => (j === i ? { ...y, on: e.target.checked } : y)))} />
-          {s.name}<span className="sub">{s.status ? ` · ${s.status.toLowerCase()}` : ''}{s.count > 1 ? ` · named ${s.count} times` : ''}</span></label>)}
-        <button type="button" className="btn s" style={{ marginTop: 6 }} onClick={() => { sugg.filter((s) => s.on).forEach((s) => add(s.name, s.status)); setSugg(null); setMsg('Added. Click Save entities to keep them.'); }}>Add ticked</button>
+          {s.name}<span className="sub">{[s.state, s.type, s.status].filter(Boolean).map((x) => ' · ' + x.toLowerCase()).join('')}{s.count > 1 ? ` · named ${s.count} times` : ''}</span></label>)}
+        <button type="button" className="btn s" style={{ marginTop: 6 }} onClick={() => { sugg.filter((s) => s.on).forEach((s) => add(s.name, s.status, s.state, s.type)); setSugg(null); setMsg('Added. Click Save entities to keep them.'); }}>Add ticked</button>
       </div>}
     </div>
     <button className="btn" style={{ marginTop: 10 }}>Save entities</button>
