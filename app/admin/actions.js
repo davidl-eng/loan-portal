@@ -75,7 +75,7 @@ export async function createAccount(fd) {
     } else notes.push('Bank account not saved: the routing or account number did not pass the checks.');
   }
   if (notes.length) back(data.id, { err: notes.join(' ') });
-  redirect(`/admin/accounts/${data.id}`);
+  redirect(`/admin/accounts/${data.id}#contracts`);   // a new deal opens on its contract step
 }
 
 export async function updateAccount(fd) {
@@ -523,7 +523,7 @@ export async function createMca(fd) {
   if (error) bad(error.message);
   const r = await sb.from('draws').insert({ account_id: data.id, draw_date: date, amount, rate: 0, term: count, fee_pct: fee, factor, pay_amount: pay, note: 'MCA purchase' });
   if (r.error) back(data.id, { err: 'Deal created but the purchase was not recorded: ' + r.error.message });
-  redirect(`/admin/accounts/${data.id}`);
+  redirect(`/admin/accounts/${data.id}#contracts`);   // a new deal opens on its contract step
 }
 
 // Fills a deal's blank merchant details from what was read off its application / signed agreement (fill-entity.js).

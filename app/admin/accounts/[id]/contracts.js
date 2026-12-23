@@ -9,9 +9,9 @@ const STATUS = { draft: 'Draft (client can’t see it yet)', sent: 'Sent, waitin
 const when = (t) => (t ? new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 
 // Contracts on a deal: cross-collateral entities, generate from the deal's details, send to sign in the portal.
-export default async function Contracts({ sb, a, role }) {
+export default async function Contracts({ sb, a, role, setup = true }) {
   const kinds = kindsFor((await loadBrands(sb)).map((b) => b.code));
-  const canWrite = ['owner', 'accounting', 'underwriting', 'servicing'].includes(role);
+  const canWrite = setup && ['owner', 'accounting', 'underwriting', 'servicing'].includes(role);   // new deals only: a funded deal already has its agreement
   const { data: list } = await sb.from('contracts').select('*').eq('account_id', a.id).order('created_at', { ascending: false });
   const paths = (list || []).flatMap((c) => [c.file_path, c.signed_path]).filter(Boolean);
   const urls = paths.length ? (await sb.storage.from('deal-docs').createSignedUrls(paths, 900)).data || [] : [];
