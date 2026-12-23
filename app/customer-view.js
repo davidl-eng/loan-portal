@@ -32,7 +32,7 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
       const t = todayNY(), ago = (d) => (new Date(t) - new Date(d)) / 864e5;
       const coming = a.draws.map((d, i) => ({ d, i })).filter(({ d }) => !d.disbursed || ago(d.date) <= 10);
       const declined = requests.filter((x) => x.kind === 'draw' && x.status === 'declined' && x.decided_at && ago(String(x.decided_at).slice(0, 10)) <= 10);
-      if (!coming.length && !declined.length) return null;
+      if (a.product === 'mca' || (!coming.length && !declined.length)) return null;   // an MCA is one funding: no draws to announce
       return <div className="card" style={{ marginTop: 16, borderColor: '#9db4f0', background: '#f3f6fd' }}><h2>Your {T(a, 'draw').toLowerCase()}s</h2>
         {coming.map(({ d, i }) => { const p = c.perDraw[d.id], fee = r2(d.amount - p.net);
           return <div key={d.id} style={{ marginTop: 8 }}>{d.disbursed
@@ -53,10 +53,10 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
       draws={a.draws.map((d, i) => ({ id: d.id, n: i + 1, owed: c.perDraw[d.id].remaining > 0.004 ? c.perDraw[d.id].payoff : 0 }))} instructions={instructions} word={T(a, 'payment').toLowerCase()}
       disabled={!actions || a.status === 'closed'} pending={requests.filter((x) => x.kind === 'payment' && x.status === 'pending')} />}
     </div>
-    <div className="card" id="my-draws" style={{ marginTop: 16 }}><h2>My draws</h2><DrawTable a={a} c={c} /></div>
+    <div className="card" id="my-draws" style={{ marginTop: 16 }}><h2>{a.product === 'mca' ? 'My advance' : 'My draws'}</h2><DrawTable a={a} c={c} /></div>
     <div className="card" style={{ marginTop: 16 }}><h2>My {T(a, 'payments').toLowerCase()}</h2><PaymentTable a={a} c={c} /></div>
     {a.payments.length > 0 && a.product !== 'mca' && <details className="card fold" style={{ marginTop: 16 }}><summary><b>How each {T(a, 'payment').toLowerCase()} was applied to each draw</b></summary><div style={{ marginTop: 10 }}><DrawLedger a={a} c={c} /></div></details>}
-    {c.payoff > 0.004 && <details className="card fold" style={{ marginTop: 16 }}>
+    {c.payoff > 0.004 && a.product !== 'mca' && <details className="card fold" style={{ marginTop: 16 }}>
       <summary><h2 style={{ display: 'inline' }}>Paydown calculator</h2> <span className="sub small">See how an extra payment would lower your {freqWord(a)} payment</span></summary>
       <div style={{ marginTop: 12 }}><PaydownCalc a={a} asOf={todayNY()} requestAction={actions && a.status !== 'closed' ? actions.requestPaydown : null} /></div></details>}
     {(() => { const conf = requests.filter((x) => x.confirmation?.signed).map((x) => ({ id: 'r' + x.id, date: x.req_date, title: `${x.confirmation.kind === 'mca' ? 'Draw' : 'Loan'} Confirmation ${x.confirmation.number} · ${money(x.amount)}`,
