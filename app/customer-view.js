@@ -28,10 +28,12 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
       <Kpi l={T(a, 'paidToDate')} v={money(paid)} />
     </div>
     {offers.filter((o) => ['offered', 'accepted'].includes(o.status)).map((o) => <OfferCard key={o.id} o={o} mode={a.mode} oneTime={a.product === 'mca'} drawIds={a.draws.map((d) => d.id)} owed={Object.fromEntries(a.draws.map((d) => [d.id, c.perDraw[d.id].remaining]))} owedAll={c.remaining} action={actions?.acceptOffer} />)}
-    {(() => {  // draws approved and on their way, or sent in the last 10 days; requests declined in the last 10 days
+    {(() => {  // draws approved and on their way (or just sent); requests declined in the last 2 days
       const t = todayNY(), ago = (d) => (new Date(t) - new Date(d)) / 864e5;
-      const coming = a.draws.map((d, i) => ({ d, i })).filter(({ d }) => !d.disbursed || ago(d.date) <= 10);
-      const declined = requests.filter((x) => x.kind === 'draw' && x.status === 'declined' && x.decided_at && ago(String(x.decided_at).slice(0, 10)) <= 10);
+      // shown from approval until it's sent, then for 2 days after; never once its first payment has come due
+      const firstOf = (d) => c.inst.filter((x) => x.drawId === d.id).map((x) => x.date).sort()[0];
+      const coming = a.draws.map((d, i) => ({ d, i })).filter(({ d }) => ago(d.date) <= 2 && !(firstOf(d) && firstOf(d) <= t));
+      const declined = requests.filter((x) => x.kind === 'draw' && x.status === 'declined' && x.decided_at && ago(String(x.decided_at).slice(0, 10)) <= 2);
       if (a.product === 'mca' || (!coming.length && !declined.length)) return null;   // an MCA is one funding: no draws to announce
       return <div className="card" style={{ marginTop: 16, borderColor: '#9db4f0', background: '#f3f6fd' }}><h2>Your {T(a, 'draw').toLowerCase()}s</h2>
         {coming.map(({ d, i }) => { const p = c.perDraw[d.id], fee = r2(d.amount - p.net);
