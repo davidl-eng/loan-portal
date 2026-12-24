@@ -50,3 +50,14 @@ details.fold>summary::before{content:'▸';display:inline-block;width:16px;color
 .unbox .card{border:0;padding:0;background:none;margin-top:0!important}.unbox>.card>h2:first-child,.unbox>form.card>h2:first-child{display:none}
 .unbox>#bank>h2:first-child{display:block}
 .tabs.big a{font-size:16px;padding:10px 18px}
+
+/* Phones: nothing may be wider than the screen (a wide row makes the phone zoom out, leaving the page in the left half).
+   The header links scroll sideways; any wide table scrolls inside its box. */
+@media(max-width:760px){
+  .hlinks{margin-left:0;width:100%;overflow-x:auto;flex-wrap:nowrap;gap:12px;padding-bottom:2px;scrollbar-width:none}.hlinks::-webkit-scrollbar{display:none}
+  .hlinks a,.hlinks .sub{white-space:nowrap;flex:none}.hlinks form{flex:none}
+  table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .grid>*,.row>*{min-width:0}.card{min-width:0;overflow-wrap:break-word}
+  img,svg,canvas,iframe{max-width:100%}
+}
+html,body{max-width:100%;overflow-x:clip}
