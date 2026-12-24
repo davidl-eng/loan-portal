@@ -724,3 +724,19 @@ export async function withdrawRenewal(fd) {
   const { error } = await sb.from('renewal_offers').update({ status: 'withdrawn' }).eq('id', fd.get('offer_id')).eq('account_id', id);
   back(id, error ? { err: error.message } : { ok: 'Offer withdrawn: the client no longer sees it.' });
 }
+
+// Owner deletes a deal that never moved money (a duplicate or a mistake); its files are removed too.
+export async function deleteDeal(fd) {
+  const { sb, profile } = await staffOnly();
+  const id = String(fd.get('account_id') || ''), ret = String(fd.get('back') || '/admin');
+  const to = (m) => redirect(`${ret}${ret.includes('?') ? '&' : '?'}${new URLSearchParams(m)}`);
+  if (profile?.role !== 'owner') to({ err: 'Only an owner login can delete a deal.' });
+  const [{ data: docs }, { data: cs }] = await Promise.all([sb.from('account_docs').select('file_path').eq('account_id', id), sb.from('contracts').select('file_path,signed_path,attachments').eq('account_id', id)]);
+  const paths = [...(docs || []).map((d) => d.file_path), ...(cs || []).flatMap((c) => [c.file_path, c.signed_path, ...(c.attachments || []).map((x) => x.path)])].filter(Boolean);
+  const { data: dealId, error } = await sb.rpc('delete_deal', { acc: id, reason: 'Deleted from the portfolio' });
+  if (error) to({ err: error.message });
+  const admin = supabaseAdmin();
+  if (admin && paths.length) await admin.storage.from('deal-docs').remove(paths);
+  revalidatePath('/admin');
+  to({ ok: `${dealId} deleted.` });
+}
