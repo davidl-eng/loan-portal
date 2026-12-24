@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import AccountFields from '../../account-fields';
 import { mapApplication, pairsFromRows, stateOf } from '@/lib/appparse.mjs';
 import { contractTerms, isContract } from '@/lib/contractparse.mjs';
@@ -37,7 +37,7 @@ function termsFound(r) {
 export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn = false, initialDocs = 'loan', agreements = [] }) {
   const [a, setA] = useState({}), [ver, setVer] = useState(0), [msgs, setMsgs] = useState([]), [busy, setBusy] = useState(false), [docs, setDocs] = useState([]);
   const [draw, setDraw] = useState(null), [bank, setBank] = useState(null), [kind, setKind] = useState(initialDocs);
-  const [bg, setBg] = useState([]), [off, setOff] = useState({}), [source, setSource] = useState(null);   // null = not chosen: a dropped signed contract means 'signed'
+  const [bg, setBg] = useState([]), [off, setOff] = useState({}), [source, setSource] = useState(null), [pv, setPv] = useState(null), formRef = useRef(null);   // null = not chosen: a dropped signed contract means 'signed'
   const src = source || (docs.some((d) => d.kind === 'agreement') ? 'signed' : 'portal');
   // the agreement to make: the brand's own form, else counsel's loan or MCA line of credit (a one-time MCA uses Orange's until Trueline has its own)
   const [brand, setBrand] = useState(null), br = brand || a.brand || 'trueline', has = (k) => agreements.some(([x]) => x === k);
@@ -112,7 +112,7 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
   return (<>
     <div className="card" style={{ marginTop: 16, maxWidth: 760, borderStyle: 'dashed', textAlign: 'center' }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); takeAll(e.dataTransfer.files); }}>
       <b>Drop the application, background report and signed contract here</b> <span className="sub">(PDFs, together or one at a time)</span>, or <label className="btn s" style={{ margin: '0 4px' }}>choose files<input type="file" multiple accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={(e) => { takeAll(e.target.files); e.target.value = ''; }} /></label>
-      <div className="sub small" style={{ marginTop: 4 }}>{busy ? 'Reading…' : 'The application fills the business and owners; a CLEAR background report adds the owner\'s other businesses as cross-collateral entities; the contract fills the terms. SSNs and dates of birth are never copied. Both PDFs are saved on the deal.'}</div>
+      <div className="sub small" style={{ marginTop: 4 }}>{busy ? 'Reading…' : 'The application fills the business and owners; a CLEAR background report adds the owner\'s other businesses as cross-collateral entities; the contract fills the terms. Owners\' SSNs are kept apart and only owner, accounting and underwriting see them; dates of birth are never copied. Both PDFs are saved on the deal.'}</div>
       {msgs.map((m, i) => m.err ? <div key={i} className="msg err" style={{ marginTop: 8, textAlign: 'left' }}>{m.err}</div>
         : <div key={i} className="msg ok" style={{ marginTop: 8, textAlign: 'left' }}>{m.ok}<div className="small" style={{ marginTop: 4 }}>{m.found.join(' · ')}</div>
           {m.notes?.map((x, j) => <div key={j} className="small" style={{ marginTop: 4 }}>⚠ {x}</div>)}</div>)}
@@ -122,7 +122,7 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
       {ents.map((e) => <label key={e.name} className="small" style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, fontWeight: 400 }}>
         <input type="checkbox" style={{ width: 'auto' }} checked={!off[e.name]} onChange={(x) => setOff((o) => ({ ...o, [e.name]: !x.target.checked }))} />
         <b>{e.name}</b><span className="sub">{[e.state, e.type, e.status].filter(Boolean).map((v) => ' · ' + v.toLowerCase()).join('')}</span></label>)}</div>}
-    <form action={kind === 'advance' ? mcaAction : action} className="card" style={{ marginTop: 16, maxWidth: 760 }} onChange={(e) => { if (e.target.name === 'brand') setBrand(e.target.value); }}>
+    <form ref={formRef} action={kind === 'advance' ? mcaAction : action} className="card" style={{ marginTop: 16, maxWidth: 760 }} onChange={(e) => { if (e.target.name === 'brand') setBrand(e.target.value); }}>
       <input type="hidden" name="cross_entities" value={JSON.stringify(picked)} /><input type="hidden" name="contract_source" value={src} />
       {(a.orgState || ownFiling?.state) && <input type="hidden" name="org_state" value={a.orgState || stateOf(ownFiling.state) || ownFiling.state} />}
       {docs.map((d) => <span key={d.path}><input type="hidden" name="doc_path" value={d.path} /><input type="hidden" name="doc_name" value={d.name} /><input type="hidden" name="doc_kind" value={d.kind} /></span>)}
@@ -139,10 +139,14 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
           : <div className="sub small" style={{ marginTop: 6 }}>The contract has an ACH bank account (••{bank.account.slice(-4)}). Only owner or accounting can save bank accounts; ask them to add it on the deal.</div>)}
       </>}
       <h3 style={{ marginTop: 18 }}>Contract</h3>
-      <label className="small" style={{ display: 'block', fontWeight: 400 }}><input type="radio" name="src_pick" checked={src === 'portal'} onChange={() => setSource('portal')} style={{ width: 'auto', marginRight: 6 }} />
-        <b>Make the contract here</b>: pick the agreement below. It's filled in from this form when you click Create.</label>
-      <label className="small" style={{ display: 'block', fontWeight: 400, marginTop: 4 }}><input type="radio" name="src_pick" checked={src === 'signed'} onChange={() => setSource('signed')} style={{ width: 'auto', marginRight: 6 }} />
-        <b>Already signed: just set up the deal</b> (signed through DocuSign or the docs desk). No contract step; drop the signed copy above to keep it on the deal.</label>
+      <label className="small" style={{ display: 'block', fontWeight: 400 }}><input type="radio" name="src_pick" checked={src === 'signed'} onChange={() => setSource('signed')} style={{ width: 'auto', marginRight: 6 }} />
+        <b>Upload the signed contract</b> (signed through DocuSign or the docs desk). It's kept on the deal and fills the terms.</label>
+      {src === 'signed' && <div style={{ margin: '6px 0 4px', paddingLeft: 22 }}>
+        {docs.filter((d) => d.kind === 'agreement').map((d) => <div key={d.path} className="small">✓ {d.name}</div>)}
+        <label className="btn s">{docs.some((d) => d.kind === 'agreement') ? 'Add another signed file' : 'Choose the signed contract'}<input type="file" multiple accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={(e) => { takeAll(e.target.files); e.target.value = ''; }} /></label>
+        {busy && <span className="sub small" style={{ marginLeft: 8 }}>Reading…</span>}</div>}
+      <label className="small" style={{ display: 'block', fontWeight: 400, marginTop: 6 }}><input type="radio" name="src_pick" checked={src === 'portal'} onChange={() => setSource('portal')} style={{ width: 'auto', marginRight: 6 }} />
+        <b>Generate a new contract</b> from this form: pick the agreement, preview it, then create the deal.</label>
       {src === 'portal' && <div style={{ marginTop: 10, paddingLeft: 22 }}>
         <div className="grid g2" style={{ gap: 10 }}>
           <div><label>Agreement</label><select name="c_kind" key={defKind} defaultValue={defKind}>{agreements.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
@@ -155,6 +159,23 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
           <div><label>Email</label><input name={`c_s${i}_email`} type="email" placeholder={`Owner ${i}'s email`} /></div></div>)}
         <label className="small" style={{ display: 'block', fontWeight: 400, marginTop: 10 }}><input type="checkbox" name="c_send" style={{ width: 'auto', marginRight: 6 }} />
           Send it to the client to sign right away (they get an email and sign in their portal). Leave unticked to check the draft on the deal page first.</label>
+        <button type="button" className="btn s" style={{ marginTop: 10 }} disabled={pv?.busy} onClick={async () => {
+          setPv({ busy: true });
+          try {
+            const fd = new FormData(formRef.current); fd.set('docs', kind);
+            const res = await fetch('/admin/accounts/new/preview', { method: 'POST', body: fd });
+            if (!res.ok) { setPv({ err: (await res.text()) || 'Could not make the preview.' }); return; }
+            const meta = JSON.parse(decodeURIComponent(res.headers.get('x-preview') || '%7B%7D'));
+            setPv({ url: URL.createObjectURL(await res.blob()), ...meta });
+          } catch (e) { setPv({ err: String(e.message || e) }); }
+        }}>{pv?.busy ? 'Making the preview…' : pv?.url ? 'Refresh preview' : 'Preview contract'}</button>
+        {pv?.err && <div className="msg err" style={{ marginTop: 8 }}>{pv.err}</div>}
+        {pv?.url && <div style={{ marginTop: 10 }}>
+          <div className="small"><b>{pv.title}</b> (preview, not saved). <a href={pv.url} target="_blank" rel="noreferrer">Open full size</a></div>
+          {pv.others?.length > 0 && <div className="sub small">Create also makes: {pv.others.join(', ')}.</div>}
+          {pv.notes?.length > 0 && <ul className="small" style={{ margin: '6px 0' }}>{pv.notes.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+          <iframe src={pv.url} title="Contract preview" style={{ width: '100%', height: 560, border: '1px solid var(--line, #ddd)', borderRadius: 6, marginTop: 6 }} />
+        </div>}
       </div>}
       <button className="btn p" style={{ marginTop: 16 }}>{kind === 'advance' ? 'Create MCA' : 'Create account'}{src === 'portal' ? ' and make the contract' : ''}</button>
     </form>
