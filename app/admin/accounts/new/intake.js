@@ -152,11 +152,11 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
           <div><label>Agreement</label><select name="c_kind" key={defKind} defaultValue={defKind}>{agreements.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
           <div><label>Agreement date</label><input type="date" name="c_date" defaultValue={today} /></div>
         </div>
-        <div className="sub small" style={{ margin: '8px 0 4px' }}>Who signs. Leave blank to use Owner 1 and Owner 2 from above.</div>
-        {[1, 2].map((i) => <div key={i} className="grid g6" style={{ gap: 8, marginTop: 4 }}>
-          <div><label>Signer {i}{i === 2 ? ' (optional)' : ''}</label><input name={`c_s${i}_name`} placeholder={`Owner ${i}'s name`} /></div>
-          <div><label>Title</label><input name={`c_s${i}_title`} placeholder={`Owner ${i}'s title`} /></div>
-          <div><label>Email</label><input name={`c_s${i}_email`} type="email" placeholder={`Owner ${i}'s email`} /></div></div>)}
+        <div className="sub small" style={{ margin: '8px 0 4px' }}>Who signs: filled from the application's owners. Change them if someone else signs.</div>
+        {[1, 2].map((i) => { const o = (a.owners || [])[i - 1] || {}; return <div key={`${i}-${ver}`} className="grid g6" style={{ gap: 8, marginTop: 4 }}>
+          <div><label>Signer {i}{i === 2 ? ' (optional)' : ''}</label><input name={`c_s${i}_name`} defaultValue={o.name || ''} placeholder={`Owner ${i}'s name`} /></div>
+          <div><label>Title</label><input name={`c_s${i}_title`} defaultValue={o.name ? 'Owner' : ''} placeholder="Owner" /></div>
+          <div><label>Email</label><input name={`c_s${i}_email`} type="email" defaultValue={o.email || ''} placeholder={`Owner ${i}'s email`} /></div></div>; })}
         <label className="small" style={{ display: 'block', fontWeight: 400, marginTop: 10 }}><input type="checkbox" name="c_send" style={{ width: 'auto', marginRight: 6 }} />
           Send it to the client to sign right away (they get an email and sign in their portal). Leave unticked to check the draft on the deal page first.</label>
         <button type="button" className="btn s" style={{ marginTop: 10 }} disabled={pv?.busy} onClick={async () => {

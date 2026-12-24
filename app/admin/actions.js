@@ -79,7 +79,7 @@ async function contractAtIntake(sb, w, id, drawId, fd) {
   if (fd.get('contract_source') === 'signed' || !kind) return null;
   if (!['owner', 'accounting', 'underwriting', 'servicing'].includes(w.profile?.role)) return { err: 'Deal created. Your login can’t prepare contracts, so no draft was made.' };
   const g = (k, max = 120) => String(fd.get(k) || '').trim().slice(0, max);
-  const signers = [1, 2].map((i) => ({ name: g(`c_s${i}_name`) || (i === 1 ? g('o1_name') || g('contact') : g('o2_name')), title: g(`c_s${i}_title`, 80) || g(`o${i}_title`, 80),
+  const signers = [1, 2].map((i) => ({ name: g(`c_s${i}_name`) || (i === 1 ? g('o1_name') || g('contact') : g('o2_name')), title: g(`c_s${i}_title`, 80) || g(`o${i}_title`, 80) || 'Owner',
     email: (g(`c_s${i}_email`) || g(`o${i}_email`) || (i === 1 ? g('email') : '')).toLowerCase() }));
   const r = await makeContract(sb, w.profile, id, { kind, date: g('c_date', 10), drawId, signers, orgState: g('org_state', 40) });
   if (r.err) return { err: 'Deal created, but the contract wasn’t made: ' + r.err + ' Fix it under Contracts below.' };
