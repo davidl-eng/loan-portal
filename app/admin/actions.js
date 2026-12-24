@@ -34,7 +34,7 @@ function accountRow(fd) {
     ...businessRow(fd),
   };
 }
-// Business details from the application. Owners: name, title, ownership %, email, cell, address (no SSN or birth date).
+// Business details from the application. Owners: name, title, ownership %, email, cell, address (SSNs are saved apart: saveSsns).
 function businessRow(fd) {
   const t = (k) => String(fd.get(k) || '').trim() || null;
   const owners = [1, 2].map((i) => ({ name: t(`o${i}_name`), title: t(`o${i}_title`), ownership: fd.get(`o${i}_ownership`) ? Number(String(fd.get(`o${i}_ownership`)).replace(/[^\d.]/g, '')) || null : null,
@@ -88,6 +88,17 @@ async function contractAtIntake(sb, w, id, drawId, fd) {
   return s2.err ? { err: `Deal created with a draft ${r.title}, but it wasn’t sent: ${s2.err}` } : { ok: `Deal created. ${r.title}: ${s2.msg}${r.note}` };
 }
 
+// Owners' SSNs go to their own locked table (audited), never into the deal's owner list.
+async function saveSsns(sb, id, fd, notes) {
+  for (const i of [1, 2]) {
+    const v = String(fd.get(`o${i}_ssn`) || '').trim(), clear = !!fd.get(`o${i}_ssn_clear`);
+    if (!v && !clear) continue;
+    if (v && v.replace(/\D/g, '').length !== 9) { notes.push(`Owner ${i} SSN not saved: it needs 9 digits.`); continue; }
+    const { error } = await sb.rpc('set_owner_ssn', { acc: id, owner_slot: i, value: clear && !v ? '' : v });
+    if (error) notes.push(`Owner ${i} SSN not saved: ${/not allowed/.test(error.message) ? 'only owner, accounting or underwriting logins can save SSNs' : error.message}.`);
+  }
+}
+
 export async function createAccount(fd) {
   const { sb } = await staffOnly();
   const row = accountRow(fd);
@@ -105,6 +116,7 @@ export async function createAccount(fd) {
     } else notes.push('First draw not recorded: its amount or date did not fit the credit line.');
   }
   await saveIntakeBank(sb, w, data.id, fd, notes);
+  await saveSsns(sb, data.id, fd, notes);
   const c = await contractAtIntake(sb, w, data.id, intakeDraw, fd);
   if (notes.length || c?.err) redirect(`/admin/accounts/${data.id}?${new URLSearchParams({ err: [...notes, c?.err].filter(Boolean).join(' ') })}#contracts`);
   redirect(`/admin/accounts/${data.id}${c?.ok ? '?' + new URLSearchParams({ ok: c.ok }) : ''}${fd.get('contract_source') === 'signed' ? '' : '#contracts'}`);   // a new deal opens on its contract step, unless already signed
@@ -120,7 +132,8 @@ export async function updateAccount(fd) {
   if (row.credit_limit + 0.004 < cur.c.outstanding) redirect(`/admin/accounts/${id}/edit?err=` + encodeURIComponent('The line cannot be set below the outstanding principal of ' + cur.c.outstanding.toFixed(2)));
   const { error } = await sb.from('accounts').update(row).eq('id', id);
   if (error) redirect(`/admin/accounts/${id}/edit?err=` + encodeURIComponent(error.message));
-  back(id, { ok: 'Account updated. New default terms apply to future draws only.' });
+  const notes = []; await saveSsns(sb, id, fd, notes);
+  back(id, notes.length ? { err: 'Account updated, but: ' + notes.join(' ') } : { ok: 'Account updated. New default terms apply to future draws only.' });
 }
 
 export async function addDraw(fd) {
@@ -558,6 +571,7 @@ export async function createMca(fd) {
   const w = await staffOnly(), notes = [], intakeDraw = r.data.id;
   await attachDocs(sb, w, data.id, fd);
   await saveIntakeBank(sb, w, data.id, fd, notes);
+  await saveSsns(sb, data.id, fd, notes);
   const c = await contractAtIntake(sb, w, data.id, intakeDraw, fd);
   if (notes.length || c?.err) redirect(`/admin/accounts/${data.id}?${new URLSearchParams({ err: [...notes, c?.err].filter(Boolean).join(' ') })}#contracts`);
   redirect(`/admin/accounts/${data.id}${c?.ok ? '?' + new URLSearchParams({ ok: c.ok }) : ''}${fd.get('contract_source') === 'signed' ? '' : '#contracts'}`);   // a new deal opens on its contract step, unless already signed

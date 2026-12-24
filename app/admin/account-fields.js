@@ -3,7 +3,7 @@ import { Money, Pct, FreqTerms, Evergreen } from '@/app/inputs';
 
 // Shared by "New account" and "Edit terms". `a` is an engine-shaped account, or empty for a new one.
 // On a new deal, `docs`/`onDocs` let the Documents choice include a regular MCA (one-time advance), which swaps the line fields for the advance's.
-export default function AccountFields({ a = {}, brands = [], docs, onDocs }) {
+export default function AccountFields({ a = {}, brands = [], docs, onDocs, ssn = null }) {
   const isNew = !a.id, adv = docs === 'advance';
   return (<>
     <label>Business name</label><input name="name" required defaultValue={a.name || ''} />
@@ -45,7 +45,9 @@ export default function AccountFields({ a = {}, brands = [], docs, onDocs }) {
       <div><label>Owner {i} name</label><input name={`o${i}_name`} defaultValue={o.name || ''} /></div>
       <div className="f2" style={{ gap: 8 }}><div><label>Title</label><input name={`o${i}_title`} defaultValue={o.title || ''} /></div><div><label>Ownership %</label><input name={`o${i}_ownership`} inputMode="decimal" defaultValue={o.ownership ?? ''} /></div></div>
       <div><label>Email</label><input name={`o${i}_email`} type="email" defaultValue={o.email || ''} /></div><div><label>Cell</label><input name={`o${i}_cell`} type="tel" defaultValue={o.cell || ''} /></div>
-      <div style={{ gridColumn: '1 / -1' }}><label>Home address</label><input name={`o${i}_address`} defaultValue={o.address || ''} /></div></div>; })}
+      <div style={{ gridColumn: '1 / -1' }}><label>Home address</label><input name={`o${i}_address`} defaultValue={o.address || ''} /></div>
+      {ssn?.can && <div><label>SSN{ssn.last4?.[i] ? ` (on file, ending ${ssn.last4[i]})` : ''}</label><input name={`o${i}_ssn`} inputMode="numeric" autoComplete="off" defaultValue={o.ssn || ''} placeholder={ssn.last4?.[i] ? 'Type to replace' : '123-45-6789'} />
+        {ssn.last4?.[i] && <label className="small" style={{ fontWeight: 400 }}><input type="checkbox" name={`o${i}_ssn_clear`} style={{ width: 'auto', marginRight: 4 }} />Remove it</label>}</div>}</div>; })}
     {adv ? <><h3 style={{ marginTop: 18 }}>Advance</h3>
     <div className="f2">
       <div><label>Purchase price (funded amount)</label><Money name="amount" required defaultValue={a.amount ?? a.limit} /></div>

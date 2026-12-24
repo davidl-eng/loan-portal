@@ -34,7 +34,7 @@ function termsFound(r) {
 }
 
 // New account: drop the application and/or the signed contract (PDF). Everything is read on this computer; the PDFs are stored on the deal.
-export default function IntakeForm({ brands, action, mcaAction, canBank, initialDocs = 'loan', agreements = [] }) {
+export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn = false, initialDocs = 'loan', agreements = [] }) {
   const [a, setA] = useState({}), [ver, setVer] = useState(0), [msgs, setMsgs] = useState([]), [busy, setBusy] = useState(false), [docs, setDocs] = useState([]);
   const [draw, setDraw] = useState(null), [bank, setBank] = useState(null), [kind, setKind] = useState(initialDocs);
   const [bg, setBg] = useState([]), [off, setOff] = useState({}), [source, setSource] = useState(null);   // null = not chosen: a dropped signed contract means 'signed'
@@ -126,7 +126,7 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, initial
       <input type="hidden" name="cross_entities" value={JSON.stringify(picked)} /><input type="hidden" name="contract_source" value={src} />
       {(a.orgState || ownFiling?.state) && <input type="hidden" name="org_state" value={a.orgState || stateOf(ownFiling.state) || ownFiling.state} />}
       {docs.map((d) => <span key={d.path}><input type="hidden" name="doc_path" value={d.path} /><input type="hidden" name="doc_name" value={d.name} /><input type="hidden" name="doc_kind" value={d.kind} /></span>)}
-      <AccountFields key={ver} a={a} brands={brands} docs={kind} onDocs={setKind} />
+      <AccountFields key={ver} a={a} brands={brands} docs={kind} onDocs={setKind} ssn={{ can: canSsn }} />
       {(draw && kind !== 'advance' || bank) && <><h3 style={{ marginTop: 18 }}>Also from the contract</h3>
         {draw && kind !== 'advance' && <label className="small" style={{ display: 'block', fontWeight: 400 }}><input type="checkbox" name="first_draw" defaultChecked style={{ width: 'auto', marginRight: 6 }} />
           Record the first draw: {money(draw.amount)} funded {draw.date}{draw.term ? `, ${draw.term} payments` : ''}{draw.payAmt ? ` of ${money(draw.payAmt)}` : ''}. It uses the rate, term and fee above.

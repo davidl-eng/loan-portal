@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mapApplication, pairsFromLines } from '../lib/appparse.mjs';
 
-test('reads a flat application and never keeps SSN or birth date', () => {
+test('reads a flat application: owner SSN kept on the owner, birth date never', () => {
   const lines = ['Business Information', 'Legal Business Name: Hester Sample Trucking LLC     DBA: Hester Freight', 'Federal Tax ID: 12-3456789    Entity Type: LLC',
     'Business Address: 100 Main St, Dallas, TX 75201', 'Business Phone: 214.555.0101   Email: Office@HesterSample.test', 'Date Business Started: 03/2015   Industry: Trucking',
     'Average Monthly Revenue: $185,000    Amount Requested: 150k', 'Owner Information', 'Owner Name: Pat Sample    Title: CEO    Ownership %: 60%',
@@ -14,14 +14,14 @@ test('reads a flat application and never keeps SSN or birth date', () => {
   assert.equal(r.fields.monthly_revenue, 185000); assert.equal(r.fields.requested, 150000);
   assert.equal(r.owners[0].name, 'Pat Sample'); assert.equal(r.owners[0].ownership, 60); assert.equal(r.owners[0].cell, '(469) 555-0199');
   assert.equal(r.owners[1].name, 'Lee Sample'); assert.equal(r.owners[1].ownership, 40);
-  assert.ok(!JSON.stringify(r).includes('6789') || JSON.stringify(r).includes('12-3456789'));
-  assert.ok(!JSON.stringify(r).includes('123-45-6789') && !JSON.stringify(r).includes('1970'));
+  assert.equal(r.owners[0].ssn, '123-45-6789'); assert.ok(!JSON.stringify(r.found).includes('123-45-6789'));
+  assert.ok(!JSON.stringify(r).includes('1970') && !r.fields.ssn);
 });
 
 test('fillable form pairs: checkbox entity type, owner section', () => {
   const r = mapApplication([{ label: 'Company Name', value: 'Acme Co', owner: 0 }, { label: 'S Corporation', checked: true, owner: 0 }, { label: 'Social Security #', value: '111-22-3333', owner: 1 },
     { label: 'Full Name', value: 'Jo Owner', owner: 1 }]);
-  assert.equal(r.fields.legal_name, 'Acme Co'); assert.equal(r.fields.entity_type, 'S Corp'); assert.equal(r.owners[0].name, 'Jo Owner'); assert.ok(!JSON.stringify(r).includes('3333'));
+  assert.equal(r.fields.legal_name, 'Acme Co'); assert.equal(r.fields.entity_type, 'S Corp'); assert.equal(r.owners[0].name, 'Jo Owner'); assert.equal(r.owners[0].ssn, '111-22-3333'); assert.ok(!JSON.stringify(r.found).includes('111-22'));
 });
 
 test('wrapped values, empty owner 2, suite and address date ranges (layout like a real application)', async () => {
@@ -52,7 +52,7 @@ test('labels beside values, no colons; wrapped address; audit trail ignored', ()
   assert.equal(f.legal_name, 'Sample Build Group, LLC'); assert.equal(f.address, '1 Oak Rd'); assert.equal(f.city, 'West Chester'); assert.equal(f.state, 'PA'); assert.equal(f.zip, '19382');
   assert.equal(f.ein, '20-1234567'); assert.equal(f.start_date, '2005-03-12'); assert.equal(f.entity_type, 'LLC');
   assert.equal(r.owners.length, 1); assert.equal(r.owners[0].name, 'Pat Sample'); assert.equal(r.owners[0].ownership, 100); assert.equal(r.owners[0].cell, '(484) 555-0199');
-  assert.ok(!JSON.stringify(r).includes('6789') && !JSON.stringify(r).includes('1972'));
+  assert.ok(!JSON.stringify(r.found).includes('123-45') && !JSON.stringify(r).includes('1972') && !r.fields.ssn);
 });
 
 test('labels in columns with values underneath; heading between; nearest column wins', () => {
@@ -68,7 +68,7 @@ test('labels in columns with values underneath; heading between; nearest column 
   assert.equal(f.address, '4 Cortez Ave'); assert.equal(f.state, 'FL'); assert.equal(f.city, 'Tampa'); assert.equal(f.zip, '33614');
   assert.equal(f.start_date, '2015-10-01'); assert.equal(f.entity_type, 'Corporation'); assert.equal(f.monthly_revenue, 80000); assert.equal(f.ein, '59-1234567');
   assert.equal(r.owners[0].name, 'Joe Sample'); assert.equal(r.owners[0].address, '1 Knoll St, Tampa, FL 33612'); assert.equal(r.owners[0].ownership, 100);
-  assert.ok(!JSON.stringify(r).includes('6789') && !JSON.stringify(r).includes('1990'));
+  assert.ok(!JSON.stringify(r.found).includes('123-45') && !JSON.stringify(r).includes('1990') && !r.fields.ssn);
 });
 
 test('colon-less application with a broker header and side-by-side owner columns', async () => {
