@@ -37,7 +37,17 @@ function termsFound(r) {
 export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn = false, initialDocs = 'loan', agreements = [] }) {
   const [a, setA] = useState({}), [ver, setVer] = useState(0), [msgs, setMsgs] = useState([]), [busy, setBusy] = useState(false), [docs, setDocs] = useState([]);
   const [draw, setDraw] = useState(null), [bank, setBank] = useState(null), [kind, setKind] = useState(initialDocs);
-  const [bg, setBg] = useState([]), [off, setOff] = useState({}), [source, setSource] = useState(null), [pv, setPv] = useState(null), formRef = useRef(null);   // null = not chosen: a dropped signed contract means 'signed'
+  const [bg, setBg] = useState([]), [off, setOff] = useState({}), [source, setSource] = useState(null), [pv, setPv] = useState(null), [miss, setMiss] = useState([]), formRef = useRef(null);
+  // what the contract still needs: checked on every change; empty boxes it needs get a red border
+  const check = () => { const f = formRef.current; if (!f) return; const v = (k) => String(f.elements[k]?.value || '').trim(); const out = [];
+    const need = [['legal_name', 'Legal business name'], ['address', 'Business address'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP'], ['ein', 'EIN'], ['entity_type', 'Entity type'],
+      ['o1_name', 'Owner 1 name'], ['o1_address', 'Owner 1 home address'], ['o1_email', 'Owner 1 email (to sign in the portal)'], ...(canSsn ? [['o1_ssn', 'Owner 1 SSN']] : []),
+      ...(v('o2_name') ? [['o2_address', 'Owner 2 home address'], ['o2_email', 'Owner 2 email'], ...(canSsn ? [['o2_ssn', 'Owner 2 SSN']] : [])] : []),
+      ...(kind === 'advance' ? [['amount', 'Purchase price'], ['factor', 'Factor'], ['pay_amount', 'Remittance'], ['funded', 'Funded date'], ['monthly_revenue', 'Monthly revenue (for the specified % and disclosure)']]
+        : [['limit', 'Credit line'], ['rate', 'Rate'], ['term', 'Term']])];
+    for (const [k, l] of need) { const el = f.elements[k]; const empty = !v(k) && !(k === 'legal_name' && v('name')); if (el?.classList) el.classList.toggle('miss', empty && src === 'portal'); if (empty) out.push(l); }
+    if (!bank) out.push('Bank account (routing and account number): not on the form. Owner or accounting adds it on the deal, then remake the contract');
+    setMiss(out); };   // null = not chosen: a dropped signed contract means 'signed'
   const src = source || (docs.some((d) => d.kind === 'agreement') ? 'signed' : 'portal');
   // the agreement to make: the brand's own form, else counsel's loan or MCA line of credit (a one-time MCA uses Orange's until Trueline has its own)
   const [brand, setBrand] = useState(null), br = brand || a.brand || 'trueline', has = (k) => agreements.some(([x]) => x === k);
@@ -109,6 +119,7 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
       return { next, kind: contract ? 'agreement' : 'application', docs: contract ? (r0(lines) ? 'advance' : next.mode) : appDocs };
     } catch (e) { out.push({ err: `Could not read ${file.name}: ${e.message || e}` }); return { next: cur }; }
   }
+  useEffect(() => { const t = setTimeout(check, 50); return () => clearTimeout(t); }, [ver, kind, bank, src]);
   return (<>
     <div className="card" style={{ marginTop: 16, maxWidth: 760, borderStyle: 'dashed', textAlign: 'center' }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); takeAll(e.dataTransfer.files); }}>
       <b>Drop the application, background report and signed contract here</b> <span className="sub">(PDFs, together or one at a time)</span>, or <label className="btn s" style={{ margin: '0 4px' }}>choose files<input type="file" multiple accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={(e) => { takeAll(e.target.files); e.target.value = ''; }} /></label>
@@ -122,7 +133,7 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
       {ents.map((e) => <label key={e.name} className="small" style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, fontWeight: 400 }}>
         <input type="checkbox" style={{ width: 'auto' }} checked={!off[e.name]} onChange={(x) => setOff((o) => ({ ...o, [e.name]: !x.target.checked }))} />
         <b>{e.name}</b><span className="sub">{[e.state, e.type, e.status].filter(Boolean).map((v) => ' · ' + v.toLowerCase()).join('')}</span></label>)}</div>}
-    <form ref={formRef} action={kind === 'advance' ? mcaAction : action} className="card" style={{ marginTop: 16, maxWidth: 760 }} onChange={(e) => { const t = e.target, f = formRef.current; if (t.name === 'brand') setBrand(t.value);
+    <form ref={formRef} action={kind === 'advance' ? mcaAction : action} className="card" style={{ marginTop: 16, maxWidth: 760 }} onChange={(e) => { const t = e.target, f = formRef.current; if (t.name === 'brand') setBrand(t.value); setTimeout(check, 0);
         // signers follow the owner boxes (filled from the application or typed) until someone edits the signer box itself
         if (/^c_s[12]_(name|title|email)$/.test(t.name)) t.dataset.edited = '1';
         const m = t.name.match(/^o([12])_(name|email)$/); if (m && f) { const sn = f.elements[`c_s${m[1]}_${m[2]}`], st = f.elements[`c_s${m[1]}_title`];
@@ -163,6 +174,9 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
           <div><label>Email</label><input name={`c_s${i}_email`} type="email" defaultValue={o.email || ''} placeholder={`Owner ${i}'s email`} /></div></div>; })}
         <label className="small" style={{ display: 'block', fontWeight: 400, marginTop: 10 }}><input type="checkbox" name="c_send" style={{ width: 'auto', marginRight: 6 }} />
           Send it to the client to sign right away (they get an email and sign in their portal). Leave unticked to check the draft on the deal page first.</label>
+        {miss.length > 0 && <div className="msg err" style={{ marginTop: 10 }}><b>Missing for the contract</b> (the boxes are outlined in red above). You can still create the deal; these print blank and are listed on the draft:
+          <ul style={{ margin: '4px 0 0 16px', padding: 0 }}>{miss.map((m) => <li key={m}>{m}</li>)}</ul></div>}
+        {!miss.length && <div className="note small" style={{ marginTop: 10 }}>✓ Everything the contract needs is filled in.</div>}
         <button type="button" className="btn s" style={{ marginTop: 10 }} disabled={pv?.busy} onClick={async () => {
           setPv({ busy: true });
           try {
@@ -177,7 +191,7 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
         {pv?.url && <div style={{ marginTop: 10 }}>
           <div className="small"><b>{pv.title}</b> (preview, not saved). <a href={pv.url} target="_blank" rel="noreferrer">Open full size</a></div>
           {pv.others?.length > 0 && <div className="sub small">Create also makes: {pv.others.join(', ')}.</div>}
-          {pv.notes?.length > 0 && <ul className="small" style={{ margin: '6px 0' }}>{pv.notes.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+          {pv.notes?.length > 0 && <ul className="small" style={{ margin: '6px 0' }}>{pv.notes.map((x, i) => <li key={i} style={/missing|left blank|no value|not found|fill in|no ssn|- left|blank:/i.test(x) ? { color: 'var(--bad, #b42318)', fontWeight: 600 } : undefined}>{x}</li>)}</ul>}
           <iframe src={pv.url} title="Contract preview" style={{ width: '100%', height: 560, border: '1px solid var(--line, #ddd)', borderRadius: 6, marginTop: 6 }} />
         </div>}
       </div>}

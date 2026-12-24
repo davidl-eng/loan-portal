@@ -9,6 +9,9 @@ const STATUS = { draft: 'Draft (client can’t see it yet)', sent: 'Sent, waitin
 const when = (t) => (t ? new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
 
 // Contracts on a deal: cross-collateral entities, generate from the deal's details, send to sign in the portal.
+// notes that mean something the contract needs is missing: shown in red
+const MISSING = /missing|left blank|no value|not found|fill in|no ssn|no signer|not made|- left|blank:/i;
+
 export default async function Contracts({ sb, a, role, setup = true }) {
   const kinds = kindsFor((await loadBrands(sb)).map((b) => b.code));
   const canWrite = setup && ['owner', 'accounting', 'underwriting', 'servicing'].includes(role);   // new deals only: a funded deal already has its agreement
@@ -20,6 +23,29 @@ export default async function Contracts({ sb, a, role, setup = true }) {
   const mca = a.mode === 'mca' || a.product === 'mca', word = mca ? 'Advance' : 'Draw';
   const ents = (a.crossEntities || []).map((e) => (typeof e === 'string' ? { name: e } : e));
   return (<div className="card" id="contracts"><h2>Contracts</h2>
+    <h3 style={{ marginTop: 6 }}>Contracts on this deal</h3>
+    <table className="tight"><thead><tr><th>Created</th><th>Agreement</th><th>Status</th><th>Signers</th><th>Files</th><th></th></tr></thead><tbody>
+      {(list || []).map((c) => {
+        const signed = (c.signatures || []).length, total = (c.signers || []).length;
+        return (<tr key={c.id} style={c.status === 'void' ? { opacity: 0.55 } : undefined}>
+          <td className="nw small">{when(c.created_at)}</td>
+          <td>{c.title}<div className="sub small">{c.created_by}</div>
+            {(c.notes || []).length > 0 && c.status !== 'void' && <details className="small" open={c.status === 'draft'} style={{ marginTop: 4 }}><summary><b>{c.status === 'draft' ? 'Check before sending' : 'Notes when made'}</b> ({c.notes.length})</summary>
+              <ul style={{ margin: '4px 0 0 16px', padding: 0 }}>{c.notes.map((n, i) => <li key={i} style={MISSING.test(n) ? { color: 'var(--bad, #b42318)', fontWeight: 600 } : undefined}>{n}</li>)}</ul></details>}
+            {(c.attachments || []).length > 0 && <div className="small" style={{ marginTop: 4 }}>{c.attachments.map((x, i) => <span key={i}>{i ? ' · ' : 'With it: '}{url[x.path] ? <a href={url[x.path]} target="_blank" rel="noreferrer">{x.name}</a> : x.name}</span>)}</div>}</td>
+          <td className="small">{STATUS[c.status]}{c.status === 'sent' && c.sent_at ? ` · ${when(c.sent_at)}` : ''}{c.status === 'partly_signed' ? ` · ${signed} of ${total}` : ''}{c.status === 'signed' ? ` · ${when(c.signed_at)}` : ''}{c.void_reason ? ` · ${c.void_reason}` : ''}</td>
+          <td className="small">{(c.signers || []).map((s, i) => { const g = (c.signatures || []).find((x) => x.slot === i); return <div key={i}>{s.name}{g ? <span style={{ color: 'var(--ok, #127a3d)' }}> ✓ {when(g.at)}</span> : ''}</div>; })}</td>
+          <td className="small nw">{url[c.file_path] && <a className="btn s" href={url[c.file_path]} target="_blank" rel="noreferrer">{c.status === 'draft' ? 'Open draft' : 'Open as sent'}</a>}
+            {url[c.signed_path] && <> · <a href={url[c.signed_path]} target="_blank" rel="noreferrer">{c.status === 'signed' ? 'Signed copy' : 'Signed so far'}</a></>}</td>
+          <td className="nw">{canWrite && c.status === 'draft' && <form action={sendContract} style={{ display: 'inline' }}><input type="hidden" name="account_id" value={a.id} /><input type="hidden" name="contract_id" value={c.id} />
+              <ConfirmButton className="btn s" message="Send this contract to the client to sign in their portal? They will get an email.">Send to client</ConfirmButton></form>}
+            {canWrite && c.status !== 'void' && (c.status !== 'signed' || role === 'owner') && <form action={voidContract} style={{ display: 'inline', marginLeft: 4 }}><input type="hidden" name="account_id" value={a.id} /><input type="hidden" name="contract_id" value={c.id} />
+              {c.status !== 'draft' && <input type="hidden" name="reason" value="Voided by staff" />}
+              <ConfirmButton className="btn s d" message={c.status === 'draft' ? 'Delete this draft?' : 'Void this contract? The client will no longer see it. Signed copies are kept.'}>{c.status === 'draft' ? 'Delete' : 'Void'}</ConfirmButton></form>}</td>
+        </tr>);
+      })}
+      {!list?.length && <tr><td className="empty" colSpan={6}>No contracts yet.</td></tr>}
+    </tbody></table>
     <h3 style={{ marginTop: 6 }}>Cross-collateral entities (entity guarantors)</h3>
     <div className="sub small" style={{ marginBottom: 6 }}>These fill the Entity Guarantor(s) lines of the agreement.</div>
     {canWrite ? <EntityEditor accountId={a.id} entities={ents} orgState={a.orgState || ''} exclude={[a.legalName, a.name, a.dba]} action={saveCrossEntities} />
@@ -64,32 +90,9 @@ export default async function Contracts({ sb, a, role, setup = true }) {
               .map(([n, l]) => <div key={n}><label>{l}</label><input name={n} /></div>)}
           </div></details>
         <button className="btn" style={{ marginTop: 10 }}>Generate draft</button>
-        <span className="sub small" style={{ marginLeft: 8 }}>SSNs and dates of birth are never put in. Routing and account numbers go in only when owner or accounting generates it.</span>
+        <span className="sub small" style={{ marginLeft: 8 }}>Owners' SSNs go in from the deal (owner, accounting and underwriting only). Routing and account numbers go in only when owner or accounting generates it.</span>
       </form></details>}
 
-    <h3 style={{ marginTop: 16 }}>Contracts on this deal</h3>
-    <table className="tight"><thead><tr><th>Created</th><th>Agreement</th><th>Status</th><th>Signers</th><th>Files</th><th></th></tr></thead><tbody>
-      {(list || []).map((c) => {
-        const signed = (c.signatures || []).length, total = (c.signers || []).length;
-        return (<tr key={c.id} style={c.status === 'void' ? { opacity: 0.55 } : undefined}>
-          <td className="nw small">{when(c.created_at)}</td>
-          <td>{c.title}<div className="sub small">{c.created_by}</div>
-            {(c.notes || []).length > 0 && c.status !== 'void' && <details className="small" open={c.status === 'draft'} style={{ marginTop: 4 }}><summary><b>{c.status === 'draft' ? 'Check before sending' : 'Notes when made'}</b> ({c.notes.length})</summary>
-              <ul style={{ margin: '4px 0 0 16px', padding: 0 }}>{c.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></details>}
-            {(c.attachments || []).length > 0 && <div className="small" style={{ marginTop: 4 }}>{c.attachments.map((x, i) => <span key={i}>{i ? ' · ' : 'With it: '}{url[x.path] ? <a href={url[x.path]} target="_blank" rel="noreferrer">{x.name}</a> : x.name}</span>)}</div>}</td>
-          <td className="small">{STATUS[c.status]}{c.status === 'sent' && c.sent_at ? ` · ${when(c.sent_at)}` : ''}{c.status === 'partly_signed' ? ` · ${signed} of ${total}` : ''}{c.status === 'signed' ? ` · ${when(c.signed_at)}` : ''}{c.void_reason ? ` · ${c.void_reason}` : ''}</td>
-          <td className="small">{(c.signers || []).map((s, i) => { const g = (c.signatures || []).find((x) => x.slot === i); return <div key={i}>{s.name}{g ? <span style={{ color: 'var(--ok, #127a3d)' }}> ✓ {when(g.at)}</span> : ''}</div>; })}</td>
-          <td className="small nw">{url[c.file_path] && <a href={url[c.file_path]} target="_blank" rel="noreferrer">{c.status === 'draft' ? 'Draft' : 'As sent'}</a>}
-            {url[c.signed_path] && <> · <a href={url[c.signed_path]} target="_blank" rel="noreferrer">{c.status === 'signed' ? 'Signed copy' : 'Signed so far'}</a></>}</td>
-          <td className="nw">{canWrite && c.status === 'draft' && <form action={sendContract} style={{ display: 'inline' }}><input type="hidden" name="account_id" value={a.id} /><input type="hidden" name="contract_id" value={c.id} />
-              <ConfirmButton className="btn s" message="Send this contract to the client to sign in their portal? They will get an email.">Send to client</ConfirmButton></form>}
-            {canWrite && c.status !== 'void' && (c.status !== 'signed' || role === 'owner') && <form action={voidContract} style={{ display: 'inline', marginLeft: 4 }}><input type="hidden" name="account_id" value={a.id} /><input type="hidden" name="contract_id" value={c.id} />
-              {c.status !== 'draft' && <input type="hidden" name="reason" value="Voided by staff" />}
-              <ConfirmButton className="btn s d" message={c.status === 'draft' ? 'Delete this draft?' : 'Void this contract? The client will no longer see it. Signed copies are kept.'}>{c.status === 'draft' ? 'Delete' : 'Void'}</ConfirmButton></form>}</td>
-        </tr>);
-      })}
-      {!list?.length && <tr><td className="empty" colSpan={6}>No contracts yet.</td></tr>}
-    </tbody></table>
     <div className="sub small" style={{ marginTop: 6 }}>Signed copies are also saved under Documents. DocuSign can be connected later instead of portal signing.</div>
   </div>);
 }
