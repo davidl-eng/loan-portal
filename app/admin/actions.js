@@ -55,8 +55,8 @@ async function attachDocs(sb, w, id, fd) {
   const seen = new Set(), s = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
   const ents = (Array.isArray(list) ? list : []).map((e) => ({ name: s(e?.name, 120), status: s(e?.status, 30), state: s(e?.state, 30), type: s(e?.type, 60) }))
     .filter((e) => e.name && !seen.has(e.name.toUpperCase()) && seen.add(e.name.toUpperCase())).slice(0, 40);
-  const orgState = s(fd.get('org_state'), 40);
-  if (ents.length || orgState) await sb.from('accounts').update({ ...(ents.length ? { cross_entities: ents } : {}), ...(orgState ? { org_state: orgState } : {}) }).eq('id', id);
+  const orgState = s(fd.get('org_state'), 40), source = fd.get('contract_source') === 'signed' ? 'signed' : 'portal';
+  await sb.from('accounts').update({ contract_source: source, ...(ents.length ? { cross_entities: ents } : {}), ...(orgState ? { org_state: orgState } : {}) }).eq('id', id);
 }
 async function saveIntakeBank(sb, w, id, fd, notes) {
   // ACH bank account from the contract: owner or accounting only, same checks as the bank account form.
@@ -89,7 +89,7 @@ export async function createAccount(fd) {
   }
   await saveIntakeBank(sb, w, data.id, fd, notes);
   if (notes.length) back(data.id, { err: notes.join(' ') });
-  redirect(`/admin/accounts/${data.id}#contracts`);   // a new deal opens on its contract step
+  redirect(`/admin/accounts/${data.id}${fd.get('contract_source') === 'signed' ? '' : '#contracts'}`);   // a new deal opens on its contract step, unless already signed
 }
 
 export async function updateAccount(fd) {
@@ -541,7 +541,7 @@ export async function createMca(fd) {
   await attachDocs(sb, w, data.id, fd);
   await saveIntakeBank(sb, w, data.id, fd, notes);
   if (notes.length) back(data.id, { err: notes.join(' ') });
-  redirect(`/admin/accounts/${data.id}#contracts`);   // a new deal opens on its contract step
+  redirect(`/admin/accounts/${data.id}${fd.get('contract_source') === 'signed' ? '' : '#contracts'}`);   // a new deal opens on its contract step, unless already signed
 }
 
 // Fills a deal's blank merchant details from what was read off its application / signed agreement (fill-entity.js).

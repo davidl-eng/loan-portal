@@ -37,7 +37,8 @@ export default async function Account({ params, searchParams }) {
   if (!r) notFound();
   const { a, c, requests, offers } = r; const today = todayNY();
   // a new deal: nothing funded or collected yet. Its contract is made here; a funded deal already has its agreement.
-  const isNewDeal = !a.draws.some((d) => d.disbursed) && !a.payments.some((p) => p.status !== 'pending');
+  // ...unless its contract was signed elsewhere ("already signed" at intake): then it's just set up, with no contract step
+  const isNewDeal = a.contractSource !== 'signed' && !a.draws.some((d) => d.disbursed) && !a.payments.some((p) => p.status !== 'pending');
   const Hidden = () => <input type="hidden" name="account_id" value={a.id} />;
   const edit = (href) => <Link className="btn s" href={href}>Edit</Link>;
   const payActions = (p) => p.status === 'reversed' ? <Link className="btn s" href={`/admin/accounts/${a.id}/payments/${p.id}`}>View</Link> : <span className="row" style={{ gap: 4 }}>{edit(`/admin/accounts/${a.id}/payments/${p.id}`)}{payStatus(p)}{p.status === 'returned' && <Link className="btn s" href={`/admin/accounts/${a.id}?bounce=${p.id}#instructions`}>Instructions</Link>}</span>;

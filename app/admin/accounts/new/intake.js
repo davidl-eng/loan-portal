@@ -37,7 +37,8 @@ function termsFound(r) {
 export default function IntakeForm({ brands, action, mcaAction, canBank, initialDocs = 'loan' }) {
   const [a, setA] = useState({}), [ver, setVer] = useState(0), [msgs, setMsgs] = useState([]), [busy, setBusy] = useState(false), [docs, setDocs] = useState([]);
   const [draw, setDraw] = useState(null), [bank, setBank] = useState(null), [kind, setKind] = useState(initialDocs);
-  const [bg, setBg] = useState([]), [off, setOff] = useState({});   // businesses read from background reports; ones unticked
+  const [bg, setBg] = useState([]), [off, setOff] = useState({}), [source, setSource] = useState(null);   // null = not chosen: a dropped signed contract means 'signed'
+  const src = source || (docs.some((d) => d.kind === 'agreement') ? 'signed' : 'portal');   // businesses read from background reports; ones unticked
   // the deal's own business is not its own guarantor: its filing gives the state of organization instead
   const own = new Set([a.legalName, a.name, a.dba].filter(Boolean).map(normEntity));
   const ownFiling = bg.find((e) => own.has(e.name)), ents = bg.filter((e) => !own.has(e.name));
@@ -112,7 +113,7 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, initial
         <input type="checkbox" style={{ width: 'auto' }} checked={!off[e.name]} onChange={(x) => setOff((o) => ({ ...o, [e.name]: !x.target.checked }))} />
         <b>{e.name}</b><span className="sub">{[e.state, e.type, e.status].filter(Boolean).map((v) => ' · ' + v.toLowerCase()).join('')}</span></label>)}</div>}
     <form action={kind === 'advance' ? mcaAction : action} className="card" style={{ marginTop: 16, maxWidth: 760 }}>
-      <input type="hidden" name="cross_entities" value={JSON.stringify(picked)} />
+      <input type="hidden" name="cross_entities" value={JSON.stringify(picked)} /><input type="hidden" name="contract_source" value={src} />
       {ownFiling?.state && <input type="hidden" name="org_state" value={ownFiling.state} />}
       {docs.map((d) => <span key={d.path}><input type="hidden" name="doc_path" value={d.path} /><input type="hidden" name="doc_name" value={d.name} /><input type="hidden" name="doc_kind" value={d.kind} /></span>)}
       <AccountFields key={ver} a={a} brands={brands} docs={kind} onDocs={setKind} />
@@ -127,6 +128,11 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, initial
           <input type="hidden" name="bank_account" value={bank.account} /><input type="hidden" name="bank_type" value={bank.type} /></label>
           : <div className="sub small" style={{ marginTop: 6 }}>The contract has an ACH bank account (••{bank.account.slice(-4)}). Only owner or accounting can save bank accounts; ask them to add it on the deal.</div>)}
       </>}
+      <h3 style={{ marginTop: 18 }}>Contract</h3>
+      <label className="small" style={{ display: 'block', fontWeight: 400 }}><input type="radio" name="src_pick" checked={src === 'portal'} onChange={() => setSource('portal')} style={{ width: 'auto', marginRight: 6 }} />
+        <b>Make the contract in the portal</b>: the deal opens on the contract step to generate it and send it for signing.</label>
+      <label className="small" style={{ display: 'block', fontWeight: 400, marginTop: 4 }}><input type="radio" name="src_pick" checked={src === 'signed'} onChange={() => setSource('signed')} style={{ width: 'auto', marginRight: 6 }} />
+        <b>Already signed: just set up the deal</b> (signed through DocuSign or the docs desk). No contract step; drop the signed copy above to keep it on the deal.</label>
       <button className="btn p" style={{ marginTop: 16 }}>{kind === 'advance' ? 'Create MCA' : 'Create account'}</button>
     </form>
   </>);
