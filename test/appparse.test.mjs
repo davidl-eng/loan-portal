@@ -102,3 +102,13 @@ test('a row of "Label:" with values on the next row (made-up data)', () => {
   const r = mapApplication(pairsFromRows(rows));
   assert.equal(r.fields.legal_name, 'Sample Widgets LLC'); assert.equal(r.fields.industry, 'Bakery'); assert.equal(r.fields.ein, '12-3456789');
 });
+
+test('owner items in the business section, TAX-ID, headings never taken as values (made-up data)', () => {
+  const r = mapApplication([
+    { label: 'Business Name', value: 'Sample Holdings LLC', owner: 0 }, { label: 'Full Name', value: 'Pat Sample', owner: 0 },
+    { label: 'Federal Tax-ID', value: '12-3456789', owner: 0 }, { label: 'Merchant/Owner %', value: '100%', owner: 0 },
+    { label: 'Owner Preferred Email', value: 'APPLICANT INFORMATION', owner: 0 }, { label: 'Credit Score', value: '700   % Of Ownership: 100', owner: 1 },
+    { label: 'DBA Name', value: 'Legal Business Name: Sample Holdings LLC', owner: 0 }]);
+  assert.equal(r.fields.legal_name, 'Sample Holdings LLC'); assert.equal(r.fields.ein, '12-3456789'); assert.ok(!r.fields.email); assert.ok(!r.fields.dba);
+  assert.equal(r.owners[0].name, 'Pat Sample'); assert.equal(r.owners[0].ownership, 100);
+});
