@@ -88,3 +88,17 @@ test('colon-less application with a broker header and side-by-side owner columns
   assert.ok(!r.fields.dba && !r.fields.email && !r.fields.phone, 'no broker details or label bleed');
   assert.deepEqual(r.owners.map((o) => [o.name, o.ownership, o.address]), [['Jane Doe', 60, '1 Elm St'], ['John Roe', 40, '2 Oak St']]);
 });
+
+import { unshift } from '../lib/pdftext.js';
+test('shifted text layers are decoded (made-up data)', () => {
+  const enc = (s) => s.replace(/[\x20-\x7a]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 29));
+  assert.equal(unshift(enc('Business Name:')), 'Business Name:');
+  assert.equal(unshift('Acme LLC'), 'Acme LLC');
+  assert.equal(unshift('NY'), 'NY');
+});
+test('a row of "Label:" with values on the next row (made-up data)', () => {
+  const rows = [{ segs: [{ x: 10, s: 'Legal Business Name:' }, { x: 300, s: 'DBA Name:' }] }, { segs: [{ x: 10, s: 'Sample Widgets LLC' }] },
+    { segs: [{ x: 10, s: 'Business Start Date:' }, { x: 200, s: 'Nature of Business:' }, { x: 400, s: 'Tax ID Number:' }] }, { segs: [{ x: 10, s: '01/02/2015' }, { x: 200, s: 'Bakery' }, { x: 400, s: '12-3456789' }] }];
+  const r = mapApplication(pairsFromRows(rows));
+  assert.equal(r.fields.legal_name, 'Sample Widgets LLC'); assert.equal(r.fields.industry, 'Bakery'); assert.equal(r.fields.ein, '12-3456789');
+});
