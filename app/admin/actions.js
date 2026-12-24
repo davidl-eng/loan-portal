@@ -1,4 +1,5 @@
 'use server';
+import { makeContract, sendContractNow } from '@/lib/contract-make';
 import { instructionEmail, regularOf, REASONS } from '@/lib/instrtext.mjs';
 import { emailInstructionSet, sendEmail } from '@/lib/notify';
 import { after } from 'next/server';
@@ -71,25 +72,42 @@ async function saveIntakeBank(sb, w, id, fd, notes) {
 }
 const badAccount = (r) => !r.name || !(r.credit_limit > 0) || !(r.def_rate >= 0) || !(r.def_term > 0) || !(r.draw_fee_pct >= 0);
 
+// New account, "Make the contract in the portal": generate the draft (and send it, if asked) as the deal is created.
+// Returns a note for the deal page; the deal page's Contracts section shows the draft either way.
+async function contractAtIntake(sb, w, id, drawId, fd) {
+  const kind = String(fd.get('c_kind') || '');
+  if (fd.get('contract_source') === 'signed' || !kind) return null;
+  if (!['owner', 'accounting', 'underwriting', 'servicing'].includes(w.profile?.role)) return { err: 'Deal created. Your login can’t prepare contracts, so no draft was made.' };
+  const g = (k, max = 120) => String(fd.get(k) || '').trim().slice(0, max);
+  const signers = [1, 2].map((i) => ({ name: g(`c_s${i}_name`) || (i === 1 ? g('o1_name') || g('contact') : g('o2_name')), title: g(`c_s${i}_title`, 80) || g(`o${i}_title`, 80),
+    email: (g(`c_s${i}_email`) || g(`o${i}_email`) || (i === 1 ? g('email') : '')).toLowerCase() }));
+  const r = await makeContract(sb, w.profile, id, { kind, date: g('c_date', 10), drawId, signers, orgState: g('org_state', 40) });
+  if (r.err) return { err: 'Deal created, but the contract wasn’t made: ' + r.err + ' Fix it under Contracts below.' };
+  if (!fd.get('c_send')) return { ok: `Deal created with a draft ${r.title}. Open it under Contracts to check, then click Send to client.${r.note}` };
+  const s2 = await sendContractNow(sb, id, r.cid);
+  return s2.err ? { err: `Deal created with a draft ${r.title}, but it wasn’t sent: ${s2.err}` } : { ok: `Deal created. ${r.title}: ${s2.msg}${r.note}` };
+}
+
 export async function createAccount(fd) {
   const { sb } = await staffOnly();
   const row = accountRow(fd);
   if (badAccount(row)) redirect('/admin/accounts/new?err=Check+the+name,+line,+rate,+term+and+fee');
   const { data, error } = await sb.from('accounts').insert(row).select('id').single();
   if (error) redirect('/admin/accounts/new?err=' + encodeURIComponent(error.message));
-  const w = await staffOnly(), notes = [];
+  const w = await staffOnly(), notes = []; let intakeDraw = null;
   await attachDocs(sb, w, data.id, fd);
   // First draw from the loan confirmation, on the account's own terms.
   if (fd.get('first_draw')) {
     const amount = n(fd.get('draw_amount')), date = String(fd.get('draw_date') || '');
     if (amount > 0 && amount <= row.credit_limit + 0.004 && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      const r = await sb.from('draws').insert({ account_id: data.id, draw_date: date, amount, rate: row.def_rate, term: row.def_term, fee_pct: row.draw_fee_pct, note: 'From the signed loan confirmation' });
-      if (r.error) notes.push('First draw not recorded: ' + r.error.message);
+      const r = await sb.from('draws').insert({ account_id: data.id, draw_date: date, amount, rate: row.def_rate, term: row.def_term, fee_pct: row.draw_fee_pct, note: 'From the signed loan confirmation' }).select('id').single();
+      if (r.error) notes.push('First draw not recorded: ' + r.error.message); else intakeDraw = r.data.id;
     } else notes.push('First draw not recorded: its amount or date did not fit the credit line.');
   }
   await saveIntakeBank(sb, w, data.id, fd, notes);
-  if (notes.length) back(data.id, { err: notes.join(' ') });
-  redirect(`/admin/accounts/${data.id}${fd.get('contract_source') === 'signed' ? '' : '#contracts'}`);   // a new deal opens on its contract step, unless already signed
+  const c = await contractAtIntake(sb, w, data.id, intakeDraw, fd);
+  if (notes.length || c?.err) redirect(`/admin/accounts/${data.id}?${new URLSearchParams({ err: [...notes, c?.err].filter(Boolean).join(' ') })}#contracts`);
+  redirect(`/admin/accounts/${data.id}${c?.ok ? '?' + new URLSearchParams({ ok: c.ok }) : ''}${fd.get('contract_source') === 'signed' ? '' : '#contracts'}`);   // a new deal opens on its contract step, unless already signed
 }
 
 export async function updateAccount(fd) {
@@ -535,13 +553,14 @@ export async function createMca(fd) {
     brand: String(fd.get('brand') || 'trueline'), funder: String(fd.get('funder') || '').trim() || null };
   const { data, error } = await sb.from('accounts').insert(row).select('id').single();
   if (error) bad(error.message);
-  const r = await sb.from('draws').insert({ account_id: data.id, draw_date: date, amount, rate: 0, term: count, fee_pct: fee, factor, pay_amount: pay, note: 'MCA purchase' });
+  const r = await sb.from('draws').insert({ account_id: data.id, draw_date: date, amount, rate: 0, term: count, fee_pct: fee, factor, pay_amount: pay, note: 'MCA purchase' }).select('id').single();
   if (r.error) back(data.id, { err: 'Deal created but the purchase was not recorded: ' + r.error.message });
-  const w = await staffOnly(), notes = [];
+  const w = await staffOnly(), notes = [], intakeDraw = r.data.id;
   await attachDocs(sb, w, data.id, fd);
   await saveIntakeBank(sb, w, data.id, fd, notes);
-  if (notes.length) back(data.id, { err: notes.join(' ') });
-  redirect(`/admin/accounts/${data.id}${fd.get('contract_source') === 'signed' ? '' : '#contracts'}`);   // a new deal opens on its contract step, unless already signed
+  const c = await contractAtIntake(sb, w, data.id, intakeDraw, fd);
+  if (notes.length || c?.err) redirect(`/admin/accounts/${data.id}?${new URLSearchParams({ err: [...notes, c?.err].filter(Boolean).join(' ') })}#contracts`);
+  redirect(`/admin/accounts/${data.id}${c?.ok ? '?' + new URLSearchParams({ ok: c.ok }) : ''}${fd.get('contract_source') === 'signed' ? '' : '#contracts'}`);   // a new deal opens on its contract step, unless already signed
 }
 
 // Fills a deal's blank merchant details from what was read off its application / signed agreement (fill-entity.js).
