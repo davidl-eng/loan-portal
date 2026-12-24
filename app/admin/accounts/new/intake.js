@@ -122,7 +122,11 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
       {ents.map((e) => <label key={e.name} className="small" style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 4, fontWeight: 400 }}>
         <input type="checkbox" style={{ width: 'auto' }} checked={!off[e.name]} onChange={(x) => setOff((o) => ({ ...o, [e.name]: !x.target.checked }))} />
         <b>{e.name}</b><span className="sub">{[e.state, e.type, e.status].filter(Boolean).map((v) => ' · ' + v.toLowerCase()).join('')}</span></label>)}</div>}
-    <form ref={formRef} action={kind === 'advance' ? mcaAction : action} className="card" style={{ marginTop: 16, maxWidth: 760 }} onChange={(e) => { if (e.target.name === 'brand') setBrand(e.target.value); }}>
+    <form ref={formRef} action={kind === 'advance' ? mcaAction : action} className="card" style={{ marginTop: 16, maxWidth: 760 }} onChange={(e) => { const t = e.target, f = formRef.current; if (t.name === 'brand') setBrand(t.value);
+        // signers follow the owner boxes (filled from the application or typed) until someone edits the signer box itself
+        if (/^c_s[12]_(name|title|email)$/.test(t.name)) t.dataset.edited = '1';
+        const m = t.name.match(/^o([12])_(name|email)$/); if (m && f) { const sn = f.elements[`c_s${m[1]}_${m[2]}`], st = f.elements[`c_s${m[1]}_title`];
+          if (sn && !sn.dataset.edited) sn.value = t.value; if (m[2] === 'name' && st && !st.dataset.edited) st.value = t.value ? 'Owner' : ''; } }}>
       <input type="hidden" name="cross_entities" value={JSON.stringify(picked)} /><input type="hidden" name="contract_source" value={src} />
       {(a.orgState || ownFiling?.state) && <input type="hidden" name="org_state" value={a.orgState || stateOf(ownFiling.state) || ownFiling.state} />}
       {docs.map((d) => <span key={d.path}><input type="hidden" name="doc_path" value={d.path} /><input type="hidden" name="doc_name" value={d.name} /><input type="hidden" name="doc_kind" value={d.kind} /></span>)}
