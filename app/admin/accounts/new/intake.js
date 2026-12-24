@@ -1,7 +1,7 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import AccountFields from '../../account-fields';
-import { mapApplication, pairsFromRows } from '@/lib/appparse.mjs';
+import { mapApplication, pairsFromRows, stateOf } from '@/lib/appparse.mjs';
 import { contractTerms, isContract } from '@/lib/contractparse.mjs';
 import { pdfLines } from '@/lib/pdftext';
 import { supabaseBrowser } from '@/lib/supabase/client';
@@ -40,8 +40,13 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, initial
   const [bg, setBg] = useState([]), [off, setOff] = useState({}), [source, setSource] = useState(null);   // null = not chosen: a dropped signed contract means 'signed'
   const src = source || (docs.some((d) => d.kind === 'agreement') ? 'signed' : 'portal');   // businesses read from background reports; ones unticked
   // the deal's own business is not its own guarantor: its filing gives the state of organization instead
-  const own = new Set([a.legalName, a.name, a.dba].filter(Boolean).map(normEntity));
-  const ownFiling = bg.find((e) => own.has(e.name)), ents = bg.filter((e) => !own.has(e.name));
+  // the deal's own business, with or without "LLC"/"Inc" ("Elite Towing" on the application is "ELITE TOWING LLC" on file)
+  const core = (n) => normEntity(n).replace(/\s+(LLC|INC|CORP|CO|LTD|PLLC|LLP|LP|PC|COMPANY|LIMITED LIABILITY COMPANY)$/, '');
+  const own = new Set([a.legalName, a.name, a.dba].filter(Boolean).map(core));
+  const ownFiling = bg.find((e) => own.has(core(e.name))), ents = bg.filter((e) => !own.has(core(e.name)));
+  // the state filing gives the exact legal name ("Elite Towing" on the application, "ELITE TOWING LLC" on file): use it for the contract
+  useEffect(() => { if (!ownFiling || !a.legalName) return; const fil = ownFiling.name.replace(/\b([A-Z])([A-Z']*)\b/g, (w, f, r) => (/^(LLC|INC|LLP|LP|PLLC|PC|CO|CORP|DBA)$/.test(w) ? w : f + r.toLowerCase()));
+    if (fil.length > a.legalName.length && fil.toLowerCase().startsWith(a.legalName.toLowerCase().replace(/[.,]+$/, ''))) { setA((x) => ({ ...x, legalName: fil })); setVer((v) => v + 1); } }, [ownFiling?.name, a.legalName]);
   const picked = ents.filter((e) => !off[e.name]).map(({ name, status, state, type }) => ({ name, status, state, type }));
   async function takeAll(list) {
     const files = [...(list || [])]; if (!files.length) return;
@@ -72,7 +77,7 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, initial
         return { next: cur, kind: 'background', ents: found };
       }
       const contract = isContract(lines.join('\n'));
-      let next = cur, found = [];
+      let next = cur, found = [], appDocs = null;
       if (contract) {
         const r = contractTerms(lines), t = r.terms;
         next = { ...cur };
@@ -86,6 +91,7 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, initial
           : { err: `${file.name} looks like an agreement, but its terms are blank or couldn't be read. If it's a scan, type the terms in.` });
       } else {
         const r = mapApplication(pairsFromRows(rows)), f = r.fields, o = r.owners;
+        if (f.product === 'mca') appDocs = 'advance';   // "Loan Type: Merchant Cash Advance": a regular MCA
         const app = { name: f.dba || f.legal_name, legalName: f.legal_name, dba: f.dba, ein: f.ein, entityType: f.entity_type, industry: f.industry, startDate: f.start_date, address: f.address, city: f.city, state: f.state, zip: f.zip, orgState: f.org_state,
           website: f.website, monthlyRevenue: f.monthly_revenue ?? (f.annual_revenue ? Math.round(f.annual_revenue / 12) : undefined), requested: f.requested,
           email: f.email || o[0]?.email, phone: f.phone, cell: o[0]?.cell || f.cell, contact: o[0]?.name, owners: o.length ? o : undefined };
@@ -96,7 +102,7 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, initial
         out.push(n ? { ok: `Application ${file.name}: filled ${n} field${n === 1 ? '' : 's'}${fields ? ' (fillable form)' : ''}. Check them against the PDF.`, found: r.found.map((x) => `${LABELS[x.key] || x.key.replace(/^owner(\d)_/, 'Owner $1 ').replace(/_/g, ' ')}: ${x.value}`) }
           : { err: `Nothing could be read from ${file.name}. If it's a scan or photo, its text isn't readable yet; type the details in. It will still be saved on the deal.` });
       }
-      return { next, kind: contract ? 'agreement' : 'application', docs: contract ? (r0(lines) ? 'advance' : next.mode) : null };
+      return { next, kind: contract ? 'agreement' : 'application', docs: contract ? (r0(lines) ? 'advance' : next.mode) : appDocs };
     } catch (e) { out.push({ err: `Could not read ${file.name}: ${e.message || e}` }); return { next: cur }; }
   }
   return (<>
@@ -114,7 +120,7 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, initial
         <b>{e.name}</b><span className="sub">{[e.state, e.type, e.status].filter(Boolean).map((v) => ' · ' + v.toLowerCase()).join('')}</span></label>)}</div>}
     <form action={kind === 'advance' ? mcaAction : action} className="card" style={{ marginTop: 16, maxWidth: 760 }}>
       <input type="hidden" name="cross_entities" value={JSON.stringify(picked)} /><input type="hidden" name="contract_source" value={src} />
-      {(ownFiling?.state || a.orgState) && <input type="hidden" name="org_state" value={ownFiling?.state || a.orgState} />}
+      {(a.orgState || ownFiling?.state) && <input type="hidden" name="org_state" value={a.orgState || stateOf(ownFiling.state) || ownFiling.state} />}
       {docs.map((d) => <span key={d.path}><input type="hidden" name="doc_path" value={d.path} /><input type="hidden" name="doc_name" value={d.name} /><input type="hidden" name="doc_kind" value={d.kind} /></span>)}
       <AccountFields key={ver} a={a} brands={brands} docs={kind} onDocs={setKind} />
       {(draw && kind !== 'advance' || bank) && <><h3 style={{ marginTop: 18 }}>Also from the contract</h3>

@@ -8,7 +8,7 @@ export default function AccountFields({ a = {}, brands = [], docs, onDocs }) {
   return (<>
     <label>Business name</label><input name="name" required defaultValue={a.name || ''} />
     <div className="f2">
-      <div><label>Brand (company the customer deals with)</label><select name="brand" defaultValue={a.brand || 'trueline'}>
+      <div><label>Brand (company the customer deals with)</label><select name="brand" defaultValue={a.brand || 'trueline'} onChange={onDocs ? (e) => { if (e.target.value !== 'trueline' && docs !== 'advance') onDocs('advance'); } : undefined}>
         {brands.filter((b) => b.active || b.code === a.brand).map((b) => <option key={b.code} value={b.code}>{b.name}</option>)}</select></div>
       <div><label>Funder (who owns or participates)</label><input name="funder" placeholder="e.g. Fantastic Funding-Montium" defaultValue={a.funder || ''} /></div>
       <div><label>Contact name</label><input name="contact" defaultValue={a.contact || ''} /></div>

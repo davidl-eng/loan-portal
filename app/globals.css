@@ -61,3 +61,6 @@ details.fold>summary::before{content:'▸';display:inline-block;width:16px;color
   img,svg,canvas,iframe{max-width:100%}
 }
 html,body{max-width:100%;overflow-x:clip}
+/* iPhone date boxes have their own width: keep every input inside its column */
+input,select,textarea{max-width:100%;min-width:0;box-sizing:border-box}
+input[type=date]{display:block;-webkit-appearance:none;appearance:none;min-height:42px;text-align:left}
