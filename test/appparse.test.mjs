@@ -112,3 +112,14 @@ test('owner items in the business section, TAX-ID, headings never taken as value
   assert.equal(r.fields.legal_name, 'Sample Holdings LLC'); assert.equal(r.fields.ein, '12-3456789'); assert.ok(!r.fields.email); assert.ok(!r.fields.dba);
   assert.equal(r.owners[0].name, 'Pat Sample'); assert.equal(r.owners[0].ownership, 100);
 });
+
+import { unspaceLetters } from '../lib/appparse.mjs';
+test('letter-spaced labels, State / Zip, new date formats, sub-labels under boxes (made-up data)', () => {
+  assert.equal(unspaceLetters('L E G A L B U S I N E S S N A M E'), 'LEGAL BUSINESS NAME'); assert.equal(unspaceLetters('J R K'), 'J R K');
+  const r = mapApplication([{ label: 'State / Zip', value: 'GA 31093', owner: 0 }, { label: 'Time in Business', value: '12-Oct-2015 dd-MMM-yyyy', owner: 0 },
+    { label: 'State Formed', value: 'CT', owner: 0 }, { label: 'Business Address', value: '12 Oak Blvd Warner Robins , GA 31093', owner: 0 }]);
+  assert.equal(r.fields.state, 'GA'); assert.equal(r.fields.zip, '31093'); assert.equal(r.fields.start_date, '2015-10-12'); assert.equal(r.fields.org_state, 'CT');
+  const R = (...segs) => ({ segs: segs.map(([x, s]) => ({ x, s })) });
+  const p = mapApplication(pairsFromRows([R([40, 'Address *']), R([40, '1 Main St']), R([40, 'Street Address']), R([40, 'Address Line 2']), R([40, 'Springfield'], [300, 'IL']), R([40, 'City'], [300, 'State/Region/Province']), R([40, '62704'], [300, 'United States']), R([40, 'Postal / Zip Code'], [300, 'Country'])]));
+  assert.equal(p.fields.city, 'Springfield'); assert.equal(p.fields.state, 'IL'); assert.equal(p.fields.zip, '62704');
+});

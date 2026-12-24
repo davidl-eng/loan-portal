@@ -86,7 +86,7 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, initial
           : { err: `${file.name} looks like an agreement, but its terms are blank or couldn't be read. If it's a scan, type the terms in.` });
       } else {
         const r = mapApplication(pairsFromRows(rows)), f = r.fields, o = r.owners;
-        const app = { name: f.dba || f.legal_name, legalName: f.legal_name, dba: f.dba, ein: f.ein, entityType: f.entity_type, industry: f.industry, startDate: f.start_date, address: f.address, city: f.city, state: f.state, zip: f.zip,
+        const app = { name: f.dba || f.legal_name, legalName: f.legal_name, dba: f.dba, ein: f.ein, entityType: f.entity_type, industry: f.industry, startDate: f.start_date, address: f.address, city: f.city, state: f.state, zip: f.zip, orgState: f.org_state,
           website: f.website, monthlyRevenue: f.monthly_revenue ?? (f.annual_revenue ? Math.round(f.annual_revenue / 12) : undefined), requested: f.requested,
           email: f.email || o[0]?.email, phone: f.phone, cell: o[0]?.cell || f.cell, contact: o[0]?.name, owners: o.length ? o : undefined };
         next = { ...cur };
@@ -114,7 +114,7 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, initial
         <b>{e.name}</b><span className="sub">{[e.state, e.type, e.status].filter(Boolean).map((v) => ' · ' + v.toLowerCase()).join('')}</span></label>)}</div>}
     <form action={kind === 'advance' ? mcaAction : action} className="card" style={{ marginTop: 16, maxWidth: 760 }}>
       <input type="hidden" name="cross_entities" value={JSON.stringify(picked)} /><input type="hidden" name="contract_source" value={src} />
-      {ownFiling?.state && <input type="hidden" name="org_state" value={ownFiling.state} />}
+      {(ownFiling?.state || a.orgState) && <input type="hidden" name="org_state" value={ownFiling?.state || a.orgState} />}
       {docs.map((d) => <span key={d.path}><input type="hidden" name="doc_path" value={d.path} /><input type="hidden" name="doc_name" value={d.name} /><input type="hidden" name="doc_kind" value={d.kind} /></span>)}
       <AccountFields key={ver} a={a} brands={brands} docs={kind} onDocs={setKind} />
       {(draw && kind !== 'advance' || bank) && <><h3 style={{ marginTop: 18 }}>Also from the contract</h3>
