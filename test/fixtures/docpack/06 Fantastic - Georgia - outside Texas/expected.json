@@ -1,0 +1,58 @@
+{
+ "request_text": "FF Docs\n40K 16W 1.50 10% fee",
+ "docs_date": "2026-12-29",
+ "request_as_read": {
+  "purchase_price": 40000,
+  "term_count": 16,
+  "factor": 1.5,
+  "uw_fee_pct": 10,
+  "weekday": "Monday",
+  "contract_form": "fantastic",
+  "merchant_state": "GA"
+ },
+ "form": "fantastic",
+ "files_made": [
+  "SAMPLE MERCHANT LLC EDIT.pdf",
+  "SAMPLE MERCHANT LLC DISCLOSURE.xlsx",
+  "SAMPLE MERCHANT LLC GEORGIA DISCLOSURE.docx"
+ ],
+ "deal_math": {
+  "price": 40000,
+  "payback": 60000.0,
+  "n": 16,
+  "daily": false,
+  "payment": 3750.0,
+  "fees": 4000.0,
+  "prior": 0,
+  "net": 36000.0
+ },
+ "contract_fields": {
+  "Merchants Legal Name": "SAMPLE MERCHANT LLC",
+  "Merchants Legal Name + Other": "SAMPLE MERCHANT LLC",
+  "DBA": "SAMPLE MERCHANT",
+  "Entity": "LLC",
+  "Tax ID": "00-0000000",
+  "DATE": "DECEMBER 29, 2026",
+  "Physical Address": "100 EXAMPLE ST STE 5",
+  "City": "ATLANTA",
+  "State": "GA",
+  "Zip": "30303",
+  "Email Address": "owner@example.com",
+  "Cellphone Number": "555-555-0100",
+  "Purchase Price": "40,000.00",
+  "Purchased Amount": "60,000.00",
+  "Purchased Percent": "21.50",
+  "Payment Frequency": "WEEKLY ",
+  "Daily": "3,750.00",
+  "A Underwriting Fee": "5.00%",
+  "B Origination Fee": "5.00%",
+  "Bank Name": "SAMPLE BANK",
+  "ABA Routing": "011000015",
+  "DDA Account": "000123456789",
+  "Title": "Owner",
+  "FOR THE MERCHANT 1": "JANE QUINN SAMPLE",
+  "SSN 1": "000-00-0001",
+  "FOR THE MERCHANT 2": "JOHN SAMPLE",
+  "SSN 2": "000-00-0002"
+ }
+}

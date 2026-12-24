@@ -1,0 +1,81 @@
+{
+ "request_text": "From: requester@epic-advance.com\n50K 24W\n5% fee\nEPO 1.20/1.30/1.40",
+ "docs_date": "2026-12-29",
+ "request_as_read": {
+  "purchase_price": 50000,
+  "term_count": 24,
+  "uw_fee_pct": 5,
+  "contract_form": "epic",
+  "epo": [
+   {
+    "factor": 1.2,
+    "discount_pct": 0,
+    "days": 30
+   },
+   {
+    "factor": 1.3,
+    "discount_pct": 0,
+    "days": 60
+   },
+   {
+    "factor": 1.4,
+    "discount_pct": 0,
+    "days": 90
+   }
+  ],
+  "entity_guarantors": [
+   {
+    "name": "Sample Holdings LLC",
+    "address": "200 Example Ave Tampa, FL 33602"
+   }
+  ],
+  "merchant_state": "FL"
+ },
+ "form": "epic",
+ "files_made": [
+  "SAMPLE MERCHANT LLC EDIT.pdf",
+  "SAMPLE MERCHANT LLC DISCLOSURE.xlsx",
+  "SAMPLE MERCHANT LLC FLORIDA DISCLOSURE.docx",
+  "SAMPLE MERCHANT LLC EPO.pdf"
+ ],
+ "deal_math": {
+  "price": 50000,
+  "payback": 75000.0,
+  "n": 24,
+  "daily": false,
+  "payment": 3125.0,
+  "fees": 2500.0,
+  "prior": 0,
+  "net": 47500.0
+ },
+ "contract_fields": {
+  "Merchants Legal Name": "SAMPLE MERCHANT LLC",
+  "Merchants Legal Name + Other": "SAMPLE MERCHANT LLC",
+  "DBA": "SAMPLE MERCHANT",
+  "Entity": "LLC",
+  "Tax ID": "00-0000000",
+  "DATE": "DECEMBER 29, 2026",
+  "Physical Address": "100 EXAMPLE ST STE 5",
+  "City": "TAMPA",
+  "State": "FL",
+  "Zip": "33602",
+  "Email Address": "owner@example.com",
+  "Cellphone Number": "555-555-0100",
+  "Purchase Price": "50,000.00",
+  "Purchased Amount": "75,000.00",
+  "Purchased Percent": "14.33",
+  "Payment Frequency": "WEEKLY ",
+  "Daily": "3,125.00",
+  "A Underwriting Fee": "2.50%",
+  "B Origination Fee": "2.50%",
+  "Bank Name": "SAMPLE BANK",
+  "ABA Routing": "011000015",
+  "DDA Account": "000123456789",
+  "Title": "Owner",
+  "FOR THE MERCHANT 1": "JANE QUINN SAMPLE",
+  "SSN 1": "000-00-0001",
+  "FOR THE MERCHANT 2": "JOHN SAMPLE",
+  "SSN 2": "000-00-0002",
+  "Other": "SAMPLE HOLDINGS LLC"
+ }
+}

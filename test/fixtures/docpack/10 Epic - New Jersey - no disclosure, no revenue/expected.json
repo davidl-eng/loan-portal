@@ -1,0 +1,53 @@
+{
+ "request_text": "From: requester@epic-advance.com\n30K 35W",
+ "docs_date": "2026-12-29",
+ "request_as_read": {
+  "purchase_price": 30000,
+  "term_count": 35,
+  "contract_form": "epic",
+  "merchant_state": "NJ"
+ },
+ "form": "epic",
+ "files_made": [
+  "SAMPLE MERCHANT LLC EDIT.pdf"
+ ],
+ "deal_math": {
+  "price": 30000,
+  "payback": 45000.0,
+  "n": 35,
+  "daily": false,
+  "payment": 1286.0,
+  "fees": 3000.0,
+  "prior": 0,
+  "net": 27000.0
+ },
+ "contract_fields": {
+  "Merchants Legal Name": "SAMPLE MERCHANT LLC",
+  "Merchants Legal Name + Other": "SAMPLE MERCHANT LLC",
+  "DBA": "SAMPLE MERCHANT",
+  "Entity": "LLC",
+  "Tax ID": "00-0000000",
+  "DATE": "DECEMBER 29, 2026",
+  "Physical Address": "100 EXAMPLE ST STE 5",
+  "City": "TRENTON",
+  "State": "NJ",
+  "Zip": "08608",
+  "Email Address": "owner@example.com",
+  "Cellphone Number": "555-555-0100",
+  "Purchase Price": "30,000.00",
+  "Purchased Amount": "45,000.00",
+  "Purchased Percent": "25.00",
+  "Payment Frequency": "WEEKLY ",
+  "Daily": "1,286.00",
+  "A Underwriting Fee": "5.00%",
+  "B Origination Fee": "5.00%",
+  "Bank Name": "SAMPLE BANK",
+  "ABA Routing": "011000015",
+  "DDA Account": "000123456789",
+  "Title": "Owner",
+  "FOR THE MERCHANT 1": "JANE QUINN SAMPLE",
+  "SSN 1": "000-00-0001",
+  "FOR THE MERCHANT 2": "JOHN SAMPLE",
+  "SSN 2": "000-00-0002"
+ }
+}

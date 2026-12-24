@@ -1,0 +1,55 @@
+{
+ "request_text": "@Contracts Department\nCali Docs\n30K 110D 1.45 6% UW\nAVG REV 80,000",
+ "docs_date": "2026-12-29",
+ "request_as_read": {
+  "purchase_price": 30000,
+  "term_count": 110,
+  "term_unit": "days",
+  "frequency": "DAILY",
+  "factor": 1.45,
+  "uw_fee_pct": 6,
+  "avg_monthly_revenue": 80000,
+  "contract_form": "california",
+  "merchant_state": "CA"
+ },
+ "form": "california",
+ "files_made": [
+  "SAMPLE MERCHANT LLC EDIT.pdf",
+  "SAMPLE MERCHANT LLC DISCLOSURE.xlsx",
+  "SAMPLE MERCHANT LLC CALIFORNIA DISCLOSURE.docx"
+ ],
+ "deal_math": {
+  "price": 30000,
+  "payback": 43500.0,
+  "n": 110,
+  "daily": true,
+  "payment": 395.45,
+  "fees": 1800.0,
+  "prior": 0,
+  "net": 28200.0
+ },
+ "contract_fields": {
+  "DATE": "12/29/2026",
+  "PURCHASED AMOUNT": "43,500.00",
+  "PURCHASE PRICE": "30,000.00",
+  "REFI": "0.00",
+  "TOTAL FUNDS": "28,200.00",
+  "SPECIFIED PERCENTAGE": "10.63",
+  "ESTIMATED PAYMENT": "395.45",
+  "DAILY": "X",
+  "FEE": "1,800.00",
+  "FEE PERCENT": "6",
+  "MONTHLY SALES": "80,000.00",
+  "SELLER 1 LEGAL NAME": "SAMPLE MERCHANT LLC",
+  "SELLER 1 DBA": "SAMPLE MERCHANT",
+  "SELLER 1 ENTITY": "LLC",
+  "SELLER 1 STATE OF INCORPORATION": "CA",
+  "SELLER 1 EIN": "00-0000000",
+  "SELLER 1 ADDRESS": "100 EXAMPLE ST STE 5",
+  "SELLER 1 CITY": "FRESNO",
+  "SELLER 1 STATE": "CA",
+  "SELLER 1 ZIP": "93721",
+  "SELLER 1 PHONE": "555-555-0100",
+  "SELLER 1 EMAIL": "owner@example.com"
+ }
+}

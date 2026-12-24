@@ -13,7 +13,7 @@ export default async function Contracts({ sb, a, role, setup = true }) {
   const kinds = kindsFor((await loadBrands(sb)).map((b) => b.code));
   const canWrite = setup && ['owner', 'accounting', 'underwriting', 'servicing'].includes(role);   // new deals only: a funded deal already has its agreement
   const { data: list } = await sb.from('contracts').select('*').eq('account_id', a.id).order('created_at', { ascending: false });
-  const paths = (list || []).flatMap((c) => [c.file_path, c.signed_path]).filter(Boolean);
+  const paths = (list || []).flatMap((c) => [c.file_path, c.signed_path, ...(c.attachments || []).map((x) => x.path)]).filter(Boolean);
   const urls = paths.length ? (await sb.storage.from('deal-docs').createSignedUrls(paths, 900)).data || [] : [];
   const url = Object.fromEntries(urls.map((u) => [u.path, u.signedUrl]));
   const o1 = a.owners?.[0] || {}, o2 = a.owners?.[1] || {};
@@ -44,6 +44,18 @@ export default async function Contracts({ sb, a, role, setup = true }) {
           <div><label>Signer 2 title</label><input name="s2_title" defaultValue={o2.title || ''} /></div>
           <div><label>Signer 2 email</label><input name="s2_email" defaultValue={o2.email || ''} /></div>
         </div>
+        <details style={{ marginTop: 8 }}><summary className="small">Orange, Epic, Montium and Fantastic paper: early payoff, broker compensation, revenue</summary>
+          <div className="sub small" style={{ margin: '6px 0' }}>Made with the contracts team’s document package: the contract (a second Connecticut contract over $250,000 on Epic and Fantastic paper), the early payoff addendum if tiers are given,
+            and the state disclosure with its calculator where the state needs one (past practice: confirm the state list with counsel). Texas deals go on Fantastic’s loan paper. Each draft lists what to check before sending.</div>
+          <div className="grid g6">
+            {[1, 2, 3].map((n) => <div key={n}><label>Early payoff {n}: days</label><input name={`e${n}_days`} inputMode="numeric" placeholder={['30', '60', '90'][n - 1]} /></div>)}
+            {[1, 2, 3].map((n) => <div key={n}><label>Early payoff {n}: factor (or % off below)</label><input name={`e${n}_factor`} inputMode="decimal" placeholder="e.g. 1.25" /></div>)}
+            {[1, 2, 3].map((n) => <div key={n}><label>Early payoff {n}: % off the payback</label><input name={`e${n}_off`} inputMode="decimal" /></div>)}
+            <div><label>Broker compensation ($, for the disclosure)</label><input name="broker_comp" inputMode="decimal" placeholder="from the deal's brokers" /></div>
+            <div><label>Average monthly revenue</label><input name="avg_revenue" inputMode="decimal" defaultValue={a.monthlyRevenue || ''} /></div>
+          </div>
+          <label className="small" style={{ display: 'block', marginTop: 6 }}><input type="checkbox" name="epo_override" /> Use the early payoff form anyway if the days don’t match its printed 30 / 60 / 90 lines (Epic) or 30 / 60 (Fantastic)</label>
+        </details>
         <details style={{ marginTop: 8 }}><summary className="small">More terms (optional; blank lines stay blank for counsel’s defaults)</summary>
           <div className="grid g6" style={{ marginTop: 6 }}>
             {[['t_depositBaseline', 'Deposit baseline (Schedule 1)'], ['t_depositCount', 'Deposit count baseline'], ['t_dscr', 'Debt-service-to-deposits test'], ['t_daca', 'Deposit-account control at closing'],
@@ -61,7 +73,10 @@ export default async function Contracts({ sb, a, role, setup = true }) {
         const signed = (c.signatures || []).length, total = (c.signers || []).length;
         return (<tr key={c.id} style={c.status === 'void' ? { opacity: 0.55 } : undefined}>
           <td className="nw small">{when(c.created_at)}</td>
-          <td>{c.title}<div className="sub small">{c.created_by}</div></td>
+          <td>{c.title}<div className="sub small">{c.created_by}</div>
+            {(c.notes || []).length > 0 && c.status !== 'void' && <details className="small" open={c.status === 'draft'} style={{ marginTop: 4 }}><summary><b>{c.status === 'draft' ? 'Check before sending' : 'Notes when made'}</b> ({c.notes.length})</summary>
+              <ul style={{ margin: '4px 0 0 16px', padding: 0 }}>{c.notes.map((n, i) => <li key={i}>{n}</li>)}</ul></details>}
+            {(c.attachments || []).length > 0 && <div className="small" style={{ marginTop: 4 }}>{c.attachments.map((x, i) => <span key={i}>{i ? ' · ' : 'With it: '}{url[x.path] ? <a href={url[x.path]} target="_blank" rel="noreferrer">{x.name}</a> : x.name}</span>)}</div>}</td>
           <td className="small">{STATUS[c.status]}{c.status === 'sent' && c.sent_at ? ` · ${when(c.sent_at)}` : ''}{c.status === 'partly_signed' ? ` · ${signed} of ${total}` : ''}{c.status === 'signed' ? ` · ${when(c.signed_at)}` : ''}{c.void_reason ? ` · ${c.void_reason}` : ''}</td>
           <td className="small">{(c.signers || []).map((s, i) => { const g = (c.signatures || []).find((x) => x.slot === i); return <div key={i}>{s.name}{g ? <span style={{ color: 'var(--ok, #127a3d)' }}> ✓ {when(g.at)}</span> : ''}</div>; })}</td>
           <td className="small nw">{url[c.file_path] && <a href={url[c.file_path]} target="_blank" rel="noreferrer">{c.status === 'draft' ? 'Draft' : 'As sent'}</a>}

@@ -1,0 +1,58 @@
+{
+ "request_text": "From: requester@epic-advance.com\n300K 40W 1.45\nAVG REV 400,000",
+ "docs_date": "2026-12-29",
+ "request_as_read": {
+  "purchase_price": 300000,
+  "term_count": 40,
+  "factor": 1.45,
+  "avg_monthly_revenue": 400000,
+  "contract_form": "epic",
+  "merchant_state": "CT"
+ },
+ "form": "epic",
+ "files_made": [
+  "SAMPLE MERCHANT LLC EDIT.pdf",
+  "SAMPLE MERCHANT LLC CT EDIT.pdf",
+  "SAMPLE MERCHANT LLC DISCLOSURE.xlsx",
+  "SAMPLE MERCHANT LLC CONNECTICUT DISCLOSURE.docx"
+ ],
+ "deal_math": {
+  "price": 300000,
+  "payback": 435000.0,
+  "n": 40,
+  "daily": false,
+  "payment": 10875.0,
+  "fees": 30000.0,
+  "prior": 0,
+  "net": 270000.0
+ },
+ "contract_fields": {
+  "Merchants Legal Name": "SAMPLE MERCHANT LLC",
+  "Merchants Legal Name + Other": "SAMPLE MERCHANT LLC",
+  "DBA": "SAMPLE MERCHANT",
+  "Entity": "LLC",
+  "Tax ID": "00-0000000",
+  "DATE": "DECEMBER 29, 2026",
+  "Physical Address": "100 EXAMPLE ST STE 5",
+  "City": "HARTFORD",
+  "State": "CT",
+  "Zip": "06103",
+  "Email Address": "owner@example.com",
+  "Cellphone Number": "555-555-0100",
+  "Purchase Price": "300,000.00",
+  "Purchased Amount": "435,000.00",
+  "Purchased Percent": "11.69",
+  "Payment Frequency": "WEEKLY ",
+  "Daily": "10,875.00",
+  "A Underwriting Fee": "5.00%",
+  "B Origination Fee": "5.00%",
+  "Bank Name": "SAMPLE BANK",
+  "ABA Routing": "011000015",
+  "DDA Account": "000123456789",
+  "Title": "Owner",
+  "FOR THE MERCHANT 1": "JANE QUINN SAMPLE",
+  "SSN 1": "000-00-0001",
+  "FOR THE MERCHANT 2": "JOHN SAMPLE",
+  "SSN 2": "000-00-0002"
+ }
+}

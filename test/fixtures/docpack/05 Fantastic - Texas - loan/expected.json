@@ -1,0 +1,75 @@
+{
+ "request_text": "FF Docs\n40K 20W 1.50 6% fee\n1.20 30D\n1.30 60D",
+ "docs_date": "2026-12-29",
+ "request_as_read": {
+  "purchase_price": 40000,
+  "term_count": 20,
+  "factor": 1.5,
+  "uw_fee_pct": 6,
+  "weekday": "Monday",
+  "contract_form": "fantastic",
+  "epo": [
+   {
+    "factor": 1.2,
+    "discount_pct": 0,
+    "days": 30
+   },
+   {
+    "factor": 1.3,
+    "discount_pct": 0,
+    "days": 60
+   }
+  ],
+  "merchant_state": "TX"
+ },
+ "form": "fantastic",
+ "files_made": [
+  "SAMPLE MERCHANT LLC EDIT.pdf",
+  "SAMPLE MERCHANT LLC EPO.pdf"
+ ],
+ "deal_math": {
+  "price": 40000,
+  "payback": 60000.0,
+  "n": 20,
+  "daily": false,
+  "payment": 3000.0,
+  "fees": 2400.0,
+  "prior": 0,
+  "net": 37600.0
+ },
+ "contract_fields": {
+  "Borrower - Entity": "SAMPLE MERCHANT LLC",
+  "Tax ID EIN of Borrower": "00-0000000",
+  "Street Address": "100 EXAMPLE ST STE 5",
+  "City State": "DALLAS TX",
+  "Zip Code": "75201",
+  "Cell Phone": "555-555-0100",
+  "Email Address": "owner@example.com",
+  "undefined": "40,000.00",
+  "undefined_2": "$1,200.00",
+  "undefined_3": "$1,200.00",
+  "undefined_4": "",
+  "undefined_5": "37,600.00",
+  "undefined_6": "MAY 18, 2027",
+  "daily or": "/On",
+  "1 Each Business Day immediately following the date of disbursement of the": "20",
+  "payments of": "3,000.00",
+  "undefined_8": "20,000.00",
+  "undefined_9": "60,000.00",
+  "Bank Name": "SAMPLE BANK",
+  "Legal Title of Account": "SAMPLE MERCHANT LLC",
+  "Bank ABA": "011000015",
+  "Account Number": "000123456789",
+  "Type of Account": "BUSINESS",
+  "Title": "Owner",
+  "Date": "DECEMBER 29, 2026",
+  "Guarantor 1": "JANE QUINN SAMPLE",
+  "Street Address_2": "10 HOME RD",
+  "City State_2": "DALLAS TX",
+  "Zip Code_2": "75201",
+  "Guarantor 2": "JOHN SAMPLE",
+  "Street Address_3": "12 HOME RD",
+  "City State_3": "DALLAS TX",
+  "Zip Code_3": "75201"
+ }
+}

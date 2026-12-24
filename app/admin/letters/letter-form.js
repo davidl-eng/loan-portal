@@ -36,7 +36,9 @@ export default function LetterForm({ brands, d = {}, accountId, deals }) {
         {L('Days counted from', inp('from', today(), 'date'))}
       </div>}
       {kind === 'payoff' && <div className="grid g6" style={{ marginTop: 8 }}>
-        {L('Payoff amount', inp('amount', d.payoff))}
+        {L('Remaining balance (blank: same as payoff)', inp('balance', ''))}
+        {L('Payoff amount (discounted, if any)', inp('amount', d.payoff))}
+        {L('Contact name (Orange; blank: the business)', inp('contact', ''))}
         {L('Good through', inp('good_through', plus(today(), 7), 'date'))}
         <div style={{ gridColumn: 'span 4' }}><label>Payment instructions (optional)</label><input name="instructions" placeholder="e.g. Wire to … or we will debit your account on file" /></div>
       </div>}

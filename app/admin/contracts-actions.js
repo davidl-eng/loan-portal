@@ -33,7 +33,10 @@ export async function generateContract(fd) {
   const signers = [1, 2].map((n) => ({ name: str(fd, `s${n}_name`, 100), title: str(fd, `s${n}_title`, 80), email: str(fd, `s${n}_email`, 120).toLowerCase() }));
   const terms = Object.fromEntries(['facilityFee', 'depositBaseline', 'depositCount', 'dscr', 'daca', 'riders', 'otherFees', 'payoff', 'defaultRate', 'lateFees', 'prepay', 'purchasePct']
     .map((k) => [k, str(fd, 't_' + k, 160)]).filter(([, v]) => v));
-  const r = await makeContract(sb, profile, id, { kind: str(fd, 'kind', 30), date: str(fd, 'date', 10), drawId: str(fd, 'draw_id', 60) || null, signers, terms, orgState: str(fd, 'org_state', 40) });
+  const num = (k) => { const v = str(fd, k, 30).replace(/[$,%\s]/g, ''); return v === '' || isNaN(v) ? null : Number(v); };
+  const epo = [1, 2, 3].map((n) => ({ days: num(`e${n}_days`), factor: num(`e${n}_factor`), discountPct: num(`e${n}_off`) })).filter((t) => t.days > 0 && (t.factor > 0 || t.discountPct > 0));
+  const r = await makeContract(sb, profile, id, { kind: str(fd, 'kind', 30), date: str(fd, 'date', 10), drawId: str(fd, 'draw_id', 60) || null, signers, terms, orgState: str(fd, 'org_state', 40),
+    epo, epoOverride: !!fd.get('epo_override'), brokerComp: num('broker_comp'), avgRevenue: num('avg_revenue') });
   if (r.err) back(id, { err: r.err });
   revalidatePath(`/admin/accounts/${id}`);
   back(id, { ok: `Draft created: ${r.title}. Open it to check, then click Send to client.${r.note}` });

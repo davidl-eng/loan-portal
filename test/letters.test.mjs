@@ -5,7 +5,7 @@ import { letterBody, buildLetter } from '../lib/letters.mjs';
 import { buildBrandContract, BRAND_FORMS } from '../lib/brandcontracts.mjs';
 import { contractData } from '../lib/contracts.mjs';
 
-const b = { code: 'orange', name: 'Orange Advance', legal_name: 'Orange Advance LLC', letter_address: '101 Chase Ave', support_email: 'x@example.com' };
+const b = { code: 'trueline', name: 'Orange Advance', legal_name: 'Orange Advance LLC', letter_address: '101 Chase Ave', support_email: 'x@example.com' };
 
 test('zero balance letter says $0.00 between the brand and the merchant', () => {
   const t = letterBody('zbl', b, { merchant: 'ACME LLC', date: '2026-12-21', agreementDate: '2026-06-01' });
@@ -57,4 +57,13 @@ test('payoff and early payoff letters print the brand wire block; zero balance l
 test('a letter with a wire block builds as a PDF', async () => {
   const bytes = await buildLetter('payoff', { name: 'Sample Advance', wire: { bank_name: 'Sample Bank', account_number: '123456789', routing: '021000021' } }, { merchant: 'ACME LLC', date: '2026-12-23', amount: 1000, goodThrough: '2026-12-30' });
   assert.ok(bytes.length > 1000);
+});
+
+test('Orange letters use Orange\'s own wording', () => {
+  const o = { ...b, code: 'orange', support_phone: '214-274-3144', wire: { bank_name: 'Bank', account_number: '1', routing: '011000015' } };
+  const z = letterBody('zbl', o, { merchant: 'Acme LLC', date: '2026-12-21', agreementDate: '2026-06-01' });
+  assert.match(z.paras[0], /dated 06\/01\/2026 between ACME LLC \("Merchant"\) and Orange Advance \("OA"\)/);
+  const p = letterBody('payoff', o, { merchant: 'Acme LLC', date: '2026-12-21', amount: 39800, balance: 42350, goodThrough: '2026-12-28' });
+  assert.ok(p.paras.some((x) => typeof x === 'string' && /remaining balance is \$42,350\.00\. Orange Advance will accept \$39,800\.00 if paid by 12\/28\/2026/.test(x)));
+  assert.ok(p.paras.some((x) => typeof x === 'string' && /default fee in the amount of \$2,500\.00/.test(x)));
 });

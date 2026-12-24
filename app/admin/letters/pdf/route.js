@@ -25,7 +25,7 @@ export async function POST(req) {
     if (!f.tiers.length) return fail('Enter at least one payoff amount and number of days.');
   }
   if (kind === 'payoff') {
-    Object.assign(f, { amount: amt(fd, 'amount'), goodThrough: str(fd, 'good_through', 10), instructions: str(fd, 'instructions', 400) });
+    Object.assign(f, { amount: amt(fd, 'amount'), balance: amt(fd, 'balance') || null, contact: str(fd, 'contact', 100) || null, goodThrough: str(fd, 'good_through', 10), instructions: str(fd, 'instructions', 400) });
     if (!isDate(f.goodThrough)) return fail('Enter the date the payoff amount is good through.');
   }
   const logo = await sb.storage.from('deal-docs').download(`templates/logos/${b.code}.png`);
