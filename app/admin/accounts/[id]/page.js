@@ -22,6 +22,7 @@ import { isDemoDeal } from '@/lib/plaidsample.mjs';
 import DealLetters from '../../letters/deal-letters';
 import Contracts from './contracts';
 import Returns from './returns';
+import Renewal from './renewal';
 import OpenHash from '@/app/open-hash';
 
 export const dynamic = 'force-dynamic';
@@ -35,7 +36,7 @@ export default async function Account({ params, searchParams }) {
   const [r, brands, mrules, srcDocs] = await Promise.all([loadOne(sb, id), loadBrands(sb), sb.from('monitor_rules').select('rules').eq('id', 1).maybeSingle(),
     sb.from('account_docs').select('id,kind,file_path').eq('account_id', id).in('kind', ['application', 'agreement']).order('created_at')]);
   if (!r) notFound();
-  const { a, c, requests, offers } = r; const today = todayNY();
+  const { a, c, requests, offers, renewals } = r; const today = todayNY();
   // a new deal: nothing funded or collected yet. Its contract is made here; a funded deal already has its agreement.
   // ...unless its contract was signed elsewhere ("already signed" at intake): then it's just set up, with no contract step
   const isNewDeal = a.contractSource !== 'signed' && !a.draws.some((d) => d.disbursed) && !a.payments.some((p) => p.status !== 'pending');
@@ -113,6 +114,8 @@ export default async function Account({ params, searchParams }) {
     <Fold title="Bank data (Plaid)" id="bank-data" sub={isDemoDeal(a) ? 'sample data for the demo' : 'not connected'}><BankData a={a} c={c} today={today} demo={isDemoDeal(a)} rules={mrules.data?.rules} /></Fold>
     <details className="card fold" id="instructions" open={!!q.bounce || (a.changes || []).length > 0} style={{ marginTop: 12 }}><summary><b>Debit instructions</b><span className="sub small"> · {(a.changes || []).length ? `${a.changes.length} active` : 'skip, change or add a debit'}</span></summary>
       <div className="unbox" style={{ marginTop: 10 }}><Instructions sb={sb} a={a} c={c} bounce={q.bounce} today={today} canAdd={['owner', 'accounting', 'underwriting', 'servicing'].includes(profile.role)} /></div></details>
+    <Fold title="More funding (renewal offer)" id="renewal" sub={(() => { const o = renewals.filter((x) => ['sent', 'interested'].includes(x.status)); return o.length ? `${o.filter((x) => x.status === 'interested').length} interested, ${o.filter((x) => x.status === 'sent').length} waiting` : 'tell the client they qualify, or offer terms'; })()}>
+      <Renewal sb={sb} a={a} c={c} renewals={renewals} today={today} canEdit={['owner', 'accounting', 'underwriting', 'servicing'].includes(profile.role)} /></Fold>
     <Fold title="Paydown offers" id="offers" sub={(() => { const o = offers.filter((x) => ['offered', 'accepted'].includes(x.status)); return o.length ? `${o.filter((x) => x.status === 'offered').length} waiting on the client, ${o.filter((x) => x.status === 'accepted').length} confirmed` : 'write up a discount agreed with the client'; })()}>
       <div className="sub small">{a.product === 'mca' ? 'After you agree an early payoff with the client (by phone or email), write it here. They see it in their portal and confirm it, choosing how they\'ll pay. When the money arrives, record it on the remittance and click Apply to credit the discount.' : 'After you agree a paydown with the client (by phone or email), write it here. They see it in their portal and confirm it, choosing how they\'ll pay. When the money arrives, record it as a paydown on the same draw and click Apply to credit the discount.'}</div>
       {offers.length > 0 && <table className="tight" style={{ marginTop: 8 }}><thead><tr><th>Written</th>{a.product !== 'mca' && <th>Applies to</th>}<th className="num">Client pays</th><th className="num">Discount</th>{a.product !== 'mca' && <th>Effect</th>}<th>Pay by</th><th>Status</th><th /></tr></thead><tbody>

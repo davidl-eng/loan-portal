@@ -13,7 +13,8 @@ export const drawTermsOf = (a) => ({ mode: a.mode, name: a.name, legalName: a.le
   drawFeePct: a.drawFeePct, origPct: a.origPct, limit: a.limit, nsfFee: a.nsfFee, monthlyRevenue: a.monthlyRevenue, draws: a.draws.map((d) => ({ factor: d.factor || 0 })) });
 
 // The customer's screen. Staff previews pass no actions, so nothing can be sent from a preview.
-export default function CustomerView({ a, c, requests = [], offers = [], q = {}, actions, instructions, docs = [], toConfirm = [], preview = false }) {
+import RenewalCard from './renewal-card';
+export default function CustomerView({ a, c, requests = [], offers = [], renewals = [], q = {}, actions, instructions, docs = [], toConfirm = [], preview = false }) {
   const disc = a.payments.filter((p) => p.method === 'Discount' && p.status === 'cleared').reduce((t, p) => t + p.amount, 0);
   const paid = c.prinPaid + c.intPaid + c.feesPaid - disc;   // discounts aren't money paid
   const open = requests.filter((x) => x.status === 'pending');
@@ -27,6 +28,7 @@ export default function CustomerView({ a, c, requests = [], offers = [], q = {},
       <Kpi l={T(a, 'next')} v={c.nextDate ? money(c.nextAmt) : '—'} s={c.nextDate ? fdate(c.nextDate) : ''} />
       <Kpi l={T(a, 'paidToDate')} v={money(paid)} />
     </div>
+    {renewals.filter((o) => o.status !== 'withdrawn' && (!o.expires || o.expires >= todayNY())).slice(0, 1).map((o) => <RenewalCard key={o.id} o={o} a={a} action={actions?.respondRenewal} preview={preview} />)}
     {offers.filter((o) => ['offered', 'accepted'].includes(o.status)).map((o) => <OfferCard key={o.id} o={o} mode={a.mode} oneTime={a.product === 'mca'} drawIds={a.draws.map((d) => d.id)} owed={Object.fromEntries(a.draws.map((d) => [d.id, c.perDraw[d.id].remaining]))} owedAll={c.remaining} action={actions?.acceptOffer} />)}
     {(() => {  // draws approved and on their way (or just sent); requests declined in the last 2 days
       const t = todayNY(), ago = (d) => (new Date(t) - new Date(d)) / 864e5;

@@ -3,7 +3,7 @@ import Header from '@/app/header';
 import { whoami } from '@/lib/supabase/server';
 import { loadOne } from '@/lib/data';
 import CustomerView from '@/app/customer-view';
-import { requestDraw, requestPaydown, requestPayment, acceptOffer, signContract, confirmDraw } from './actions';
+import { requestDraw, requestPaydown, requestPayment, acceptOffer, signContract, confirmDraw, respondRenewal } from './actions';
 import { drawConfirmation } from '@/lib/drawconfirm.mjs';
 import { todayNY } from '@/lib/fmt';
 import SignCard from '@/app/sign-card';
@@ -34,6 +34,6 @@ export default async function Portal({ searchParams }) {
     <Header who={user.email} />
     <main>{contracts.length > 0 && (q?.err ? <div className="err">{q.err}</div> : q?.ok ? <div className="note" style={{ marginTop: 12 }}>{q.ok}</div> : null)}
       <SignCard contracts={contracts} me={String(profile.email || user.email || '').toLowerCase()} action={signContract} />
-      <CustomerView a={r.a} c={r.c} requests={r.requests} offers={r.offers} q={contracts.length ? { ...q, ok: undefined, err: undefined } : q} docs={docs} toConfirm={toConfirm} actions={{ requestDraw, requestPaydown, requestPayment, acceptOffer, confirmDraw }} instructions={ps?.pay_instructions || ''} /></main>
+      <CustomerView a={r.a} c={r.c} requests={r.requests} offers={r.offers} renewals={r.renewals} q={contracts.length ? { ...q, ok: undefined, err: undefined } : q} docs={docs} toConfirm={toConfirm} actions={{ requestDraw, requestPaydown, requestPayment, acceptOffer, confirmDraw, respondRenewal }} instructions={ps?.pay_instructions || ''} /></main>
   </>);
 }

@@ -174,3 +174,20 @@ export async function confirmDraw(fd) {
     `Accepted by ${name}${title ? ', ' + title : ''}. Approve it under Customer requests, then record the draw.`]));
   redirect('/portal?' + new URLSearchParams(error ? { err: error.message } : { ok: `Confirmed. Our team will fund it and let you know.` }));
 }
+
+// The client answers a renewal / more-funding offer: interested or not now. Underwriting is told either way.
+export async function respondRenewal(x, y) {
+  const [asId, fd] = y === undefined ? [null, x] : [x, y];
+  const { sb, db, profile, back, test } = await actor(asId);
+  const oid = String(fd.get('offer_id') || ''), answer = fd.get('answer') === 'interested' ? 'interested' : 'declined';
+  const { data: o } = await sb.from('renewal_offers').select('*').eq('id', oid).maybeSingle();
+  if (!o) redirect(back + 'err=' + encodeURIComponent('That offer is no longer available.'));
+  const { error } = test
+    ? await db.from('renewal_offers').update({ status: answer, responded_at: new Date().toISOString(), responded_by: profile.email }).eq('id', oid).eq('account_id', profile.account_id)
+    : await sb.rpc('respond_renewal', { oid, answer });
+  if (error) redirect(back + 'err=' + encodeURIComponent(error.message));
+  const m = (v) => '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  after(() => tellStaff(sb, profile, answer === 'interested' ? 'Client wants the renewal' : 'Client passed on the renewal',
+    [answer === 'interested' ? 'Is interested in more funding.' : 'Said not right now to the more-funding offer.', o.amount ? `Offer: ${m(o.amount)}, ${o.payments} payments of ${m(o.pay_amount)}, they receive ${m(o.net)}.` : 'Offer: eligible for more funding (no terms given).']));
+  redirect(back + new URLSearchParams({ ok: answer === 'interested' ? 'Thanks! We’ve let our team know and will be in touch shortly.' : 'No problem. The offer stays here until it expires if you change your mind.' }));
+}

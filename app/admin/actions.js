@@ -644,3 +644,83 @@ export async function sendNewMoney(fd) {
   revalidatePath(`/admin/accounts/${id}`);
   back(id, { ok: `Sent ${m(amount)} to the merchant to confirm (${doc.kind === 'mca' ? 'Draw' : 'Loan'} Confirmation ${doc.number}).${mailed ? ` Emailed ${to.length === 1 ? to[0] : to.length + ' addresses'}.` : ' No email went out: tell the merchant to sign in.'}` });
 }
+
+// ---------- more funding for an existing client (renewal offers) ----------
+// kind 'available': a note that they're eligible; 'terms': a renewal with amount, factor or rate, payments and payoff.
+// Optionally makes the renewal contract pre-filled (MCA), and emails the client and any ticked brokers.
+export async function createRenewal(fd) {
+  const w = await staffOnly(), { sb, profile } = w;
+  const id = String(fd.get('account_id') || '');
+  if (!['owner', 'accounting', 'underwriting', 'servicing'].includes(profile?.role)) back(id, { err: 'Your login can’t make offers.' });
+  const r = await loadOne(sb, id); if (!r) back(id, { err: 'Account not found' });
+  const { a, c } = r, mca = a.product === 'mca';
+  const kind = fd.get('kind') === 'terms' ? 'terms' : 'available';
+  const expires = isDate(fd.get('expires')) ? String(fd.get('expires')) : null;
+  const note = String(fd.get('note') || '').trim().slice(0, 1000) || null;
+  const { renewalTerms } = await import('@/lib/renewal.mjs');
+  let t = null;
+  if (kind === 'terms') {
+    t = renewalTerms({ amount: n(fd.get('amount')), factor: n(fd.get('factor')), rate: pctIn(fd.get('rate')), payments: n(fd.get('payments')), payAmount: n(fd.get('pay_amount')),
+      feePct: pctIn(fd.get('fee') || 0), payoff: fd.get('pay_off') ? c.payoff : 0, mca });
+    if (!t || !(t.factor >= 1) || !(t.payments > 0) || !(t.pay > 0)) back(id, { err: 'Check the offer: amount, ' + (mca ? 'factor' : 'rate') + ' and number of payments (or the payment).' });
+    if (t.net < 0) back(id, { err: 'The new amount doesn’t cover the payoff and fee.' });
+  }
+  // brokers to tell: ticked ones on this deal with an email
+  const ticked = fd.getAll('broker').map(String);
+  const { data: brs } = ticked.length ? await sb.from('brokers').select('id,name,email').in('id', ticked) : { data: [] };
+  const brokerEmails = (brs || []).map((b) => b.email).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e || ''));
+  const row = { account_id: id, kind, expires, note, broker_emails: brokerEmails, created_by: profile.email, pay_freq: a.payFreq,
+    ...(t ? { amount: t.amount, factor: mca ? t.factor : null, rate: mca ? null : pctIn(fd.get('rate')), payments: t.payments, pay_amount: t.pay, payoff: t.payoff, fee: t.fee, net: t.net } : {}) };
+  const notes = [];
+  // the renewal contract, pre-filled: an MCA renewal on the deal's own paper, the payoff shown as the prior balance
+  if (t && mca && fd.get('make_docs')) {
+    const { kindFor } = await import('@/lib/contracts.mjs');
+    const today = todayNY(), fund = nextBiz(today);
+    const a2 = { ...a, draws: [...a.draws, { id: 'renewal', date: fund, amount: t.amount, rate: 0, term: t.payments, feePct: t.amount ? t.fee / t.amount : 0, factor: t.factor, payAmt: t.pay }] };
+    const signers = (a.owners || []).filter((o) => o.name).slice(0, 2).map((o) => ({ name: o.name, title: 'Owner', email: (o.email || '').toLowerCase() }));
+    if (!signers.length && a.contact) signers.push({ name: a.contact, title: 'Owner', email: (a.email || '').toLowerCase() });
+    const m = await makeContract(sb, profile, id, { kind: kindFor(a), date: today, drawId: 'renewal', signers, terms: { payoff: t.payoff } }, { account: a2, save: true });
+    if (m.err) notes.push('Contract not made: ' + m.err);
+    else {
+      row.contract_id = m.cid;
+      if (fd.get('send_docs')) {
+        await sb.from('contracts').update({ status: 'sent', sent_at: new Date().toISOString() }).in('id', m.cids || [m.cid]).eq('status', 'draft');
+        notes.push(`${m.title} is in their portal to sign.${m.note}`);
+      } else notes.push(`${m.title} saved as a draft under Contracts: check it, then Send.${m.note}`);
+    }
+  }
+  const { data: off, error } = await sb.from('renewal_offers').insert(row).select('id').single();
+  if (error) back(id, { err: error.message });
+  // emails: the client (portal logins and the deal's email) and ticked brokers
+  if (fd.get('email_client') || brokerEmails.length) {
+    const site = process.env.NEXT_PUBLIC_SITE_URL || 'https://portal.trueline.capital';
+    const { data: br } = await sb.from('brands').select('name').eq('code', a.brand).maybeSingle();
+    const from = br?.name || 'Trueline Capital', money2 = (x) => '$' + Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const per = a.payFreq === 'daily' ? 'business day' : 'week';
+    const terms = t ? [`New funding: ${money2(t.amount)}`, ...(t.payoff ? [`Pays off your current balance: ${money2(t.payoff)}`] : []), ...(t.fee ? [`Fee: ${money2(t.fee)}`] : []),
+      `You receive: ${money2(t.net)}`, `Payments: ${t.payments} of ${money2(t.pay)} each ${per}`] : [];
+    const end = expires ? [`This offer is open until ${expires}.`] : [];
+    if (fd.get('email_client')) {
+      const { data: logins } = await sb.from('profiles').select('email').eq('role', 'customer').eq('account_id', id);
+      const to = [...(logins || []).map((x) => x.email), a.email];
+      const lines = kind === 'available'
+        ? [`Hi ${a.contact || a.name},`, `Good news: ${a.name} is eligible for additional funding from ${from}.`, ...(note ? [note] : []), 'Sign in to your portal and tap "I\'m interested", or reply to this email, and we\'ll get it moving.', ...end]
+        : [`Hi ${a.contact || a.name},`, `${from} is offering ${a.name} new funding:`, ...terms, ...(note ? [note] : []), row.contract_id && fd.get('send_docs') ? 'Your renewal contract is ready to sign in your portal.' : 'Sign in to your portal to let us know if you\'re interested.', ...end];
+      const e = await emailPeople(to, kind === 'available' ? `You're eligible for more funding · ${a.name}` : `Your renewal offer · ${a.name}`, lines, `${site}/portal`, 'Open your portal');
+      notes.push(e.sent ? 'Client emailed.' : `Client not emailed: ${e.why}.`);
+    }
+    if (brokerEmails.length) {
+      const lines = [`Your client ${a.name} (${a.dealId}) has been ${kind === 'available' ? 'told they\'re eligible for more funding' : 'sent a renewal offer'} by ${from}.`, ...terms, ...end];
+      const e = await emailPeople(brokerEmails, `Renewal for your client · ${a.name}`, lines, null);
+      notes.push(e.sent ? `Broker${brokerEmails.length > 1 ? 's' : ''} emailed.` : `Broker not emailed: ${e.why}.`);
+    }
+  }
+  back(id, { ok: `${kind === 'available' ? 'Eligibility note' : 'Renewal offer'} sent to the client's portal. ${notes.join(' ')}` });
+}
+
+export async function withdrawRenewal(fd) {
+  const { sb } = await staffOnly();
+  const id = String(fd.get('account_id') || '');
+  const { error } = await sb.from('renewal_offers').update({ status: 'withdrawn' }).eq('id', fd.get('offer_id')).eq('account_id', id);
+  back(id, error ? { err: error.message } : { ok: 'Offer withdrawn: the client no longer sees it.' });
+}
