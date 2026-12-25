@@ -16,6 +16,10 @@ test('reads total deposits and the month from common statement layouts', () => {
   assert.equal(readStatement(chase).deposits, 6522.24); assert.equal(readStatement(chase).month, '2026-11');
   const ent = ['Last statement: October 31, 2026', 'This statement: November 30, 2026', 'Beginning balance   $13,525.48', 'Total additions   32,846.07', 'Ending balance  $7,998.58'];
   assert.deepEqual(readStatement(ent), { month: '2026-11', deposits: 32846.07, label: 'Total additions' });
+  const table = ['September 01, 2026 through', 'September 30, 2026', 'Account Summary - SIMPLE BUSINESS CKG',
+    'BEGINNING BALANCE AS   NUMBER OF   DEPOSIT   NUMBER OF   WITHDRAWAL   SERVICE   ENDING BALANCE AS OF', 'OF AUGUST 31, 2026   DEPOSITS   AMOUNT   WITHDRAWALS   AMOUNT   CHARGES   SEPTEMBER 30, 2026',
+    '$3,738.75   54   $84,524.27   96   $78,161.54   $0.00   $10,101.48'];
+  assert.deepEqual(readStatement(table), { month: '2026-09', deposits: 84524.27, label: 'DEPOSIT (summary table)' });
   assert.equal(readStatement(['Beginning balance $5.00', 'Ending balance $6.00'], 'LA Sep2201.pdf'), null);
 });
 
