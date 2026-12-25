@@ -20,6 +20,21 @@ import { ConfirmButton } from '@/app/inputs';
 
 export const dynamic = 'force-dynamic';
 const TABS = [['sheet', 'Daily ACH file'], ['morning', 'Morning bank reports'], ['banks', 'Bank accounts'], ['daily', 'Daily cash report'], ['changes', 'Deal changes'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['payouts', 'Syndication payouts'], ['commissions', 'Broker commissions'], ['journal', 'Journal'], ['letters', 'Letters'], ['settings', 'ACH settings']];
+// One short "what is this screen" line per tab, naming the spreadsheet or bank report it replaces.
+const HELP = {
+  sheet: 'Today\'s debits for every deal, one row each, laid out like the first tab (daily debits) of the BU Master ACH File spreadsheet. Check the totals by brand, then export it to Excel or turn it straight into the NACHA file for the bank, like All_Accounts_Daily_Debit_Only.txt.',
+  morning: 'Upload the bank\'s two morning text reports: the ACH Remittance Advice Detail report (debits sent) and the ACH Return Item report (bounces). It sorts each line to its deal, builds the bounce email that went to underwriting, and lets you review and post them to the deal ledgers. It replaces the Return ACH Report spreadsheet and the Debit Import CSV.',
+  banks: 'Every deal\'s bank account and voided check, and which account is primary. It replaces the routing and account columns kept in the master ACH spreadsheet. A deal without an account can\'t be debited.',
+  daily: 'The money in and money out report to run at the bank cut-off: what\'s being debited today, what cleared, what bounced and what goes out, by brand and by deal. It replaces putting the day\'s totals together by hand from the master ACH file.',
+  changes: 'Every skip, change and account switch underwriting or accounting entered, deal by deal, with a calendar. These are applied to the daily ACH file automatically. It replaces the task page and emailed instructions kept off-platform.',
+  bank: 'Post bank activity yourself: a spreadsheet with a Deal ID, date, amount and code (CLEARED, or a return code like R01 or R08) on each row. Use it for anything the morning reports don\'t cover, such as wires and checks.',
+  ach: 'Pending debits and draws to fund, grouped into ACH files. Building a file assigns trace numbers; you upload it to the bank, then mark it sent. It replaces making NACHA files outside the portal.',
+  payouts: 'This week\'s payout to each syndicator across all their deals, worked out from what was collected. It replaces the edited syndication report export from MCA Suite.',
+  commissions: 'Broker commissions that are due now or from last week, ready to pay by NACHA file or mark paid. It replaces tracking commissions in a separate sheet.',
+  journal: 'The accounting entries the portal records for every draw, payment, fee and payout, to export for the books. It replaces typing those entries into the ledger by hand.',
+  letters: 'Zero balance letters, early payoff addendums and payoff letters on each brand\'s letterhead. It replaces filling in the Word letter templates.',
+  settings: 'The bank details used to build NACHA files (company IDs, batch names, cut-off time), the bounce email list and month close. Set up once and change only when the bank does.',
+};
 const Kpi = ({ l, v, s }) => <div className="card kpi"><div className="l">{l}</div><div className="v">{v}</div>{s && <div className="s">{s}</div>}</div>;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -55,6 +70,7 @@ export default async function Accounting({ searchParams }) {
     <div style={{ marginTop: 10 }}><ProductFilter base="/admin/accounting" p={P} keep={{ tab }} /></div>
     <div className="tabs">{TABS.map(([k, l]) => <Link key={k} className={tab === k ? 'on' : ''} href={`/admin/accounting?${new URLSearchParams({ tab: k, ...(P ? { p: P } : {}) })}`}>{l}</Link>)}</div>
     {P && ['payouts', 'morning', 'sheet', 'settings'].includes(tab) && <div className="note small" style={{ marginBottom: 10 }}>{tab === 'payouts' ? 'Syndication payouts always cover both Line of credit and MCA: each syndicator gets one payout a week for all their deals.' : 'This tab covers both Line of credit and MCA.'}</div>}
+    {HELP[tab] && <div className="sub small" style={{ margin: '0 0 10px', maxWidth: 900 }}>{HELP[tab]}</div>}
     {q.err && <div className="msg err" style={{ marginBottom: 12 }}>{q.err}</div>}
     {q.ok && <div className="msg ok" style={{ marginBottom: 12 }}>{q.ok}</div>}
     {body}
