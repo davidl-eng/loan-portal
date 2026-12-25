@@ -7,6 +7,7 @@ import { pdfLines } from '@/lib/pdftext';
 import { isStatement, readStatement, averageRevenue } from '@/lib/stmtparse.mjs';
 import { readCheck } from '@/lib/checkparse.mjs';
 import { abaOk } from '@/lib/ach.mjs';
+import PdfPages from '@/app/pdf-pages';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { money } from '@/lib/fmt';
 import { isClear, findClearEntities, normEntity } from '@/lib/bgparse.mjs';
@@ -238,10 +239,10 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
         }}>{pv?.busy ? 'Making the preview…' : pv?.url ? 'Refresh preview' : 'Preview contract'}</button>
         {pv?.err && <div className="msg err" style={{ marginTop: 8 }}>{pv.err}</div>}
         {pv?.url && <div style={{ marginTop: 10 }}>
-          <div className="small"><b>{pv.title}</b> (preview, not saved). <a href={pv.url} target="_blank" rel="noreferrer">Open full size</a></div>
+          <div className="small"><b>{pv.title}</b> (preview, not saved). <a href={pv.url} download={`${(pv.title || 'Contract').replace(/[^\w -]/g, '')} (preview).pdf`}>Download</a></div>
           {pv.others?.length > 0 && <div className="sub small">Create also makes: {pv.others.join(', ')}.</div>}
           {pv.notes?.length > 0 && <ul className="small" style={{ margin: '6px 0' }}>{pv.notes.map((x, i) => <li key={i} style={/missing|left blank|no value|not found|fill in|no ssn|- left|blank:/i.test(x) ? { color: 'var(--bad, #b42318)', fontWeight: 600 } : undefined}>{x}</li>)}</ul>}
-          <iframe src={pv.url} title="Contract preview" style={{ width: '100%', height: 560, border: '1px solid var(--line, #ddd)', borderRadius: 6, marginTop: 6 }} />
+          <PdfPages url={pv.url} />
         </div>}
       </div>}
       <button className="btn p" style={{ marginTop: 16 }}>{kind === 'advance' ? 'Create MCA' : 'Create account'}{src === 'portal' ? ' and make the contract' : ''}</button>
