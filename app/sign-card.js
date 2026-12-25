@@ -1,4 +1,5 @@
-// Client portal: agreements sent to sign, signed copies to download.
+// Client portal: agreements sent to sign, signed copies to download. Signing happens here: typed name + consent.
+import PdfPages from './pdf-pages';
 const when = (t) => (t ? new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET' : '');
 
 export default function SignCard({ contracts, me, action }) {
@@ -8,12 +9,14 @@ export default function SignCard({ contracts, me, action }) {
     return open.find((s) => s.email && s.email.toLowerCase() === me) || open.find((s) => !s.email) || null; };
   const waiting = contracts.filter((c) => c.status !== 'signed'), signed = contracts.filter((c) => c.status === 'signed');
   return (<div className="card" id="sign" style={{ marginTop: 12 }}><h2>{waiting.length ? 'Documents to sign' : 'Your signed documents'}</h2>
+    {waiting.length > 0 && <div className="small" style={{ marginBottom: 4 }}>Read the agreement below and sign it right here in the portal. No printing, scanning or DocuSign needed.</div>}
     {waiting.map((c) => { const slot = mine(c);
       return (<div key={c.id} style={{ borderTop: '1px solid var(--line, #e3e7ee)', paddingTop: 10, marginTop: 10 }}>
         <b>{c.title}</b><div className="sub small">Sent {when(c.sent_at)}{c.status === 'partly_signed' ? ` · signed by ${(c.signatures || []).map((s) => s.name).join(', ')}` : ''}</div>
-        <div style={{ marginTop: 6 }}><a className="btn s" href={c.url} target="_blank" rel="noreferrer">Open the agreement (PDF)</a></div>
-        <details style={{ marginTop: 6 }}><summary className="small">Read it here</summary><iframe src={c.url} title={c.title} style={{ width: '100%', height: 520, border: '1px solid var(--line, #e3e7ee)', marginTop: 6 }} /></details>
-        {slot ? <form action={action} style={{ marginTop: 10 }}>
+        <div style={{ marginTop: 6 }}><a className="small" href={c.url} download>Download a copy (PDF)</a></div>
+        {c.url && <PdfPages url={c.url} height={520} />}
+        {slot && !action ? <div className="note small" style={{ marginTop: 10 }}>Preview: {slot.name} signs here with their own login (tick to agree, type their name, Sign).</div>
+        : slot ? <form action={action} style={{ marginTop: 10 }}>
           <input type="hidden" name="contract_id" value={c.id} />
           <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" name="consent" value="yes" required style={{ width: 'auto', marginTop: 2 }} />
             <span>I have read this agreement. I agree to sign it electronically and to be bound by it, and I agree that my typed name below is my signature, with the same effect as a handwritten one.</span></label>
