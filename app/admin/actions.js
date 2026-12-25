@@ -49,7 +49,7 @@ function businessRow(fd) {
 // already uploaded from the browser), cross-collateral entities read off a background report, and the contract's ACH account.
 async function attachDocs(sb, w, id, fd) {
   const paths = fd.getAll('doc_path').map(String), names = fd.getAll('doc_name').map(String), kinds = fd.getAll('doc_kind').map(String);
-  const docs = paths.map((p, i) => ({ account_id: id, kind: ['agreement', 'background'].includes(kinds[i]) ? kinds[i] : 'application', file_path: p, file_name: (names[i] || 'Document.pdf').slice(0, 120), uploaded_by: w.user.email }))
+  const docs = paths.map((p, i) => ({ account_id: id, kind: ['agreement', 'background', 'bank_statement'].includes(kinds[i]) ? kinds[i] : 'application', file_path: p, file_name: (names[i] || 'Document.pdf').slice(0, 120), uploaded_by: w.user.email }))
     .filter((d) => /^intake\/[\w.-]+$/.test(d.file_path));
   if (docs.length) await sb.from('account_docs').insert(docs);
   let list = []; try { list = JSON.parse(String(fd.get('cross_entities') || '[]')); } catch { list = []; }
@@ -61,11 +61,13 @@ async function attachDocs(sb, w, id, fd) {
 }
 async function saveIntakeBank(sb, w, id, fd, notes) {
   // ACH bank account from the contract: owner or accounting only, same checks as the bank account form.
-  if (fd.get('save_bank') && ['owner', 'accounting'].includes(w.profile?.role)) {
+  if (fd.get('save_bank') && !fd.get('bank_skip') && ['owner', 'accounting'].includes(w.profile?.role)) {
+    const cp = String(fd.get('check_path') || ''), checkPath = /^intake\/[\w-]+\.[a-z]{2,4}$/.test(cp) ? cp : null;
+    if (!String(fd.get('bank_routing') || '').trim() && !String(fd.get('bank_account') || '').trim()) { if (checkPath) notes.push('Voided check saved, but no bank account was entered: add it on the deal.'); return; }
     const routing = String(fd.get('bank_routing') || '').replace(/\D/g, ''), num = String(fd.get('bank_account') || '').trim();
     if (abaOk(routing) && /^[0-9A-Za-z-]{2,17}$/.test(num)) {
       const r = await sb.from('bank_accounts').insert({ account_id: id, holder: String(fd.get('bank_holder') || '').trim() || null, bank_name: String(fd.get('bank_name') || '').trim() || null,
-        routing, account_number: num, acct_type: fd.get('bank_type') === 'savings' ? 'savings' : 'checking' });
+        routing, account_number: num, acct_type: fd.get('bank_type') === 'savings' ? 'savings' : 'checking', ...(checkPath ? { voided_check_path: checkPath, verified: 'voided check' } : {}) });
       if (r.error) notes.push('Bank account not saved: ' + r.error.message);
     } else notes.push('Bank account not saved: the routing or account number did not pass the checks.');
   }

@@ -4,6 +4,9 @@ import AccountFields from '../../account-fields';
 import { mapApplication, pairsFromRows, stateOf } from '@/lib/appparse.mjs';
 import { contractTerms, isContract } from '@/lib/contractparse.mjs';
 import { pdfLines } from '@/lib/pdftext';
+import { isStatement, readStatement, averageRevenue } from '@/lib/stmtparse.mjs';
+import { readCheck } from '@/lib/checkparse.mjs';
+import { abaOk } from '@/lib/ach.mjs';
 import { supabaseBrowser } from '@/lib/supabase/client';
 import { money } from '@/lib/fmt';
 import { isClear, findClearEntities, normEntity } from '@/lib/bgparse.mjs';
@@ -38,6 +41,10 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
   const [a, setA] = useState({}), [ver, setVer] = useState(0), [msgs, setMsgs] = useState([]), [busy, setBusy] = useState(false), [docs, setDocs] = useState([]);
   const [draw, setDraw] = useState(null), [bank, setBank] = useState(null), [kind, setKind] = useState(initialDocs);
   const [bg, setBg] = useState([]), [off, setOff] = useState({}), [source, setSource] = useState(null), [pv, setPv] = useState(null), [miss, setMiss] = useState([]), formRef = useRef(null);
+  // bank statements: month and total deposits of each; their average fills the monthly revenue box
+  const [stmts, setStmts] = useState([]), [rev, setRev] = useState(null), [bankVer, setBankVer] = useState(0), [skipBank, setSkipBank] = useState(false), [chk, setChk] = useState(null);
+  const avg = averageRevenue(stmts);
+  const useAvg = (list) => { const r = averageRevenue(list); setRev((p) => ({ v: r ? r.average : '', k: (p?.k || 0) + 1 })); setTimeout(check, 50); };
   // what the contract still needs: checked on every change; empty boxes it needs get a red border
   const check = () => { const f = formRef.current; if (!f) return; const v = (k) => String(f.elements[k]?.value || '').trim(); const out = [];
     const need = [['legal_name', 'Legal business name'], ['address', 'Business address'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP'], ['ein', 'EIN'], ['entity_type', 'Entity type'],
@@ -46,7 +53,10 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
       ...(kind === 'advance' ? [['amount', 'Purchase price'], ['factor', 'Factor'], ['pay_amount', 'Remittance'], ['funded', 'Funded date'], ['monthly_revenue', 'Monthly revenue (for the specified % and disclosure)']]
         : [['limit', 'Credit line'], ['rate', 'Rate'], ['term', 'Term']])];
     for (const [k, l] of need) { const el = f.elements[k]; const empty = !v(k) && !(k === 'legal_name' && v('name')); if (el?.classList) el.classList.toggle('miss', empty && src === 'portal'); if (empty) out.push(l); }
-    if (!bank) out.push('Bank account (routing and account number): not on the form. Owner or accounting adds it on the deal, then remake the contract');
+    if (canBank && !skipBank) { const rt = v('bank_routing').replace(/\D/g, ''), ac = v('bank_account');
+      for (const [k, bad] of [['bank_routing', !abaOk(rt)], ['bank_account', !ac]]) f.elements[k]?.classList.toggle('miss', bad && src === 'portal');
+      if (!abaOk(rt) || !ac) out.push(rt && !abaOk(rt) ? 'Bank account: that routing number isn\'t valid' : 'Bank account (routing and account number): fill it in, drop a voided check, or tick "Skip, leave blank"'); }
+    if (!canBank) out.push('Bank account: only owner or accounting can enter it; they add it on the deal, then remake the contract');
     setMiss(out); };   // null = not chosen: a dropped signed contract means 'signed'
   const src = source || (docs.some((d) => d.kind === 'agreement') ? 'signed' : 'portal');
   // the agreement to make: the brand's own form, else counsel's loan or MCA line of credit (a one-time MCA uses Orange's until Trueline has its own)
@@ -65,11 +75,12 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
   async function takeAll(list) {
     const files = [...(list || [])]; if (!files.length) return;
     setBusy(true);
-    let cur = a;
+    let cur = a, sts = stmts;
     for (const file of files) {
       const out = [], r = await take(file, cur, out);
       cur = r.next; setA(cur); setVer((v) => v + 1); setMsgs((m) => [...m, ...out]); // fill the form first, then save the PDF
       if (r.ents) setBg((b) => [...b, ...r.ents.filter((e) => !b.some((x) => x.name === e.name))]);
+      if (r.stmt) { sts = [...sts, r.stmt]; setStmts(sts); }
       if (r.docs && r.docs !== kind && !(kind === 'advance' && r.docs === 'mca')) setKind(r.docs);
       if (r.kind) {
         const path = `intake/${crypto.randomUUID()}.pdf`;
@@ -78,6 +89,8 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
         else setDocs((d) => [...d, { path, name: file.name, kind: r.kind }]);
       }
     }
+    if (sts !== stmts) useAvg(sts);
+    if (cur !== a && rev) setTimeout(() => setRev((p) => p && { ...p, k: p.k + 1 }), 0);
     setBusy(false);
   }
   async function take(file, cur, out) {
@@ -91,6 +104,13 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
         return { next: cur, kind: 'background', ents: found };
       }
       const contract = isContract(lines.join('\n'));
+      if (!contract && isStatement(lines.join('\n'))) {
+        const st = readStatement(lines, file.name);
+        if (!st) { out.push({ err: `${file.name} looks like a bank statement, but its total deposits couldn't be found. Type the monthly revenue in.` }); return { next: cur, kind: 'bank_statement' }; }
+        const mtd = /\bmtd\b|month.?to.?date/i.test(file.name);
+        out.push({ ok: `Bank statement ${file.name}: ${st.month && !st.month.startsWith('?') ? new Date(st.month + '-15').toLocaleString('en-US', { month: 'long', year: 'numeric' }) : 'month not found'}, deposits ${money(st.deposits)} ("${st.label}")${mtd ? '. Month-to-date, so it\'s left out of the average' : ''}.`, found: [] });
+        return { next: cur, kind: 'bank_statement', stmt: { ...st, file: file.name, mtd, id: crypto.randomUUID() } };
+      }
       let next = cur, found = [], appDocs = null;
       if (contract) {
         const r = contractTerms(lines), t = r.terms;
@@ -119,10 +139,10 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
       return { next, kind: contract ? 'agreement' : 'application', docs: contract ? (r0(lines) ? 'advance' : next.mode) : appDocs };
     } catch (e) { out.push({ err: `Could not read ${file.name}: ${e.message || e}` }); return { next: cur }; }
   }
-  useEffect(() => { const t = setTimeout(check, 50); return () => clearTimeout(t); }, [ver, kind, bank, src]);
+  useEffect(() => { const t = setTimeout(check, 50); return () => clearTimeout(t); }, [ver, kind, bank, src, skipBank, bankVer]);
   return (<>
     <div className="card" style={{ marginTop: 16, maxWidth: 760, borderStyle: 'dashed', textAlign: 'center' }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); takeAll(e.dataTransfer.files); }}>
-      <b>Drop the application, background report and signed contract here</b> <span className="sub">(PDFs, together or one at a time)</span>, or <label className="btn s" style={{ margin: '0 4px' }}>choose files<input type="file" multiple accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={(e) => { takeAll(e.target.files); e.target.value = ''; }} /></label>
+      <b>Drop the application, background report, bank statements and signed contract here</b> <span className="sub">(PDFs, together or one at a time)</span>, or <label className="btn s" style={{ margin: '0 4px' }}>choose files<input type="file" multiple accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={(e) => { takeAll(e.target.files); e.target.value = ''; }} /></label>
       <div className="sub small" style={{ marginTop: 4 }}>{busy ? 'Reading…' : 'The application fills the business and owners; a CLEAR background report adds the owner\'s other businesses as cross-collateral entities; the contract fills the terms. Owners\' SSNs are kept apart and only owner, accounting and underwriting see them; dates of birth are never copied. Both PDFs are saved on the deal.'}</div>
       {msgs.map((m, i) => m.err ? <div key={i} className="msg err" style={{ marginTop: 8, textAlign: 'left' }}>{m.err}</div>
         : <div key={i} className="msg ok" style={{ marginTop: 8, textAlign: 'left' }}>{m.ok}<div className="small" style={{ marginTop: 4 }}>{m.found.join(' · ')}</div>
@@ -141,17 +161,46 @@ export default function IntakeForm({ brands, action, mcaAction, canBank, canSsn 
       <input type="hidden" name="cross_entities" value={JSON.stringify(picked)} /><input type="hidden" name="contract_source" value={src} />
       {(a.orgState || ownFiling?.state) && <input type="hidden" name="org_state" value={a.orgState || stateOf(ownFiling.state) || ownFiling.state} />}
       {docs.map((d) => <span key={d.path}><input type="hidden" name="doc_path" value={d.path} /><input type="hidden" name="doc_name" value={d.name} /><input type="hidden" name="doc_kind" value={d.kind} /></span>)}
-      <AccountFields key={ver} a={a} brands={brands} docs={kind} onDocs={setKind} ssn={{ can: canSsn }} />
-      {(draw && kind !== 'advance' || bank) && <><h3 style={{ marginTop: 18 }}>Also from the contract</h3>
+      <AccountFields key={ver} a={a} brands={brands} docs={kind} onDocs={setKind} ssn={{ can: canSsn }} revenue={stmts.length ? rev : null} />
+      {stmts.length > 0 && <div style={{ marginTop: 14 }}><h3 style={{ margin: '0 0 4px' }}>Bank statements</h3>
+        <table className="tight"><thead><tr><th>Month</th><th>File</th><th className="num">Deposits</th><th>In the average</th><th></th></tr></thead><tbody>
+          {stmts.map((s) => <tr key={s.id}><td className="nw">{s.month && !s.month.startsWith('?') ? new Date(s.month + '-15').toLocaleString('en-US', { month: 'short', year: 'numeric' }) : '—'}</td><td className="small">{s.file}</td><td className="num">{money(s.deposits)}</td>
+            <td><label className="small" style={{ fontWeight: 400 }}><input type="checkbox" style={{ width: 'auto', marginRight: 4 }} checked={!s.mtd} onChange={(e) => { const l = stmts.map((x) => x.id === s.id ? { ...x, mtd: !e.target.checked } : x); setStmts(l); useAvg(l); }} />{s.mtd ? 'left out (month-to-date)' : 'yes'}</label></td>
+            <td><button type="button" className="btn s" onClick={() => { const l = stmts.filter((x) => x.id !== s.id); setStmts(l); useAvg(l); setDocs((d) => d.filter((x) => x.name !== s.file || x.kind !== 'bank_statement')); }}>Remove</button></td></tr>)}
+        </tbody></table>
+        <div className="small" style={{ marginTop: 6 }}>{avg ? <>Average monthly revenue: <b>{money(avg.average)}</b> over {avg.months} month{avg.months === 1 ? '' : 's'} (accounts in the same month are added together). It's in the Monthly revenue box above and goes on the contract's specified percentage and disclosure. You can change the box.</> : 'No full months to average yet.'}</div></div>}
+      <h3 style={{ marginTop: 18 }}>Bank account (for the ACH debits)</h3>
+      {canBank ? <>{!skipBank && <><div className="grid g6" key={bankVer} style={{ gap: 8 }}>
+          <div><label>Account holder</label><input name="bank_holder" defaultValue={bank?.holder || ''} placeholder="Business name on the account" /></div>
+          <div><label>Bank</label><input name="bank_name" defaultValue={bank?.bank || ''} /></div>
+          <div><label>Type</label><select name="bank_type" defaultValue={bank?.type || 'checking'}><option value="checking">Checking</option><option value="savings">Savings</option></select></div>
+          <div><label>Routing number</label><input name="bank_routing" inputMode="numeric" maxLength={9} defaultValue={bank?.routing || ''} /></div>
+          <div><label>Account number</label><input name="bank_account" inputMode="numeric" maxLength={17} defaultValue={bank?.account || ''} autoComplete="off" /></div>
+          <div><label>Voided check</label><label className="btn s" style={{ display: 'inline-block' }}>{chk?.name ? 'Replace' : 'Drop or choose'}<input type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" style={{ display: 'none' }} onChange={async (e) => {
+            const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+            if (file.size > 10 * 1024 * 1024) { setChk({ err: `${file.name} is over 10 MB.` }); return; }
+            setChk({ busy: true, name: file.name });
+            let note = 'Saved on the deal. It\'s a photo, so type the numbers in from it.';
+            if (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) { try { const { lines } = await pdfLines(file, undefined, 2); const c = readCheck(lines);
+              if (c?.routing && c.account) { setBank((b) => ({ ...(b || {}), holder: b?.holder || a.legalName || a.name || '', bank: c.bank || b?.bank || '', routing: c.routing, account: c.account, type: b?.type || 'checking' })); setBankVer((n) => n + 1); note = `Read routing ${c.routing} and account ••${c.account.slice(-4)} from the check. Check them against it.`; }
+              else note = 'Saved on the deal, but the numbers couldn\'t be read from it (likely a scan). Type them in.'; } catch { note = 'Saved on the deal, but it couldn\'t be read. Type the numbers in.'; } }
+            const ext = (file.name.split('.').pop() || 'pdf').toLowerCase().replace(/[^a-z]/g, '').slice(0, 4) || 'pdf', path = `intake/${crypto.randomUUID()}.${ext}`;
+            const up = await supabaseBrowser().storage.from('voided-checks').upload(path, file, { contentType: file.type || 'application/pdf' });
+            if (up.error) { setChk({ err: `${file.name} could not be saved on the deal (${up.error.message}). ${note}` }); return; }
+            setChk({ path, name: file.name, note }); }} /></label>
+            {chk?.path && <input type="hidden" name="check_path" value={chk.path} />}</div>
+        </div>
+        <input type="hidden" name="save_bank" value="1" />
+        {chk && <div className={'small ' + (chk.err ? 'msg err' : 'sub')} style={{ marginTop: 6 }}>{chk.busy ? `Reading ${chk.name}…` : chk.err || `${chk.name}: ${chk.note}`}</div>}
+        {bank?.routing && !chk && <div className="sub small" style={{ marginTop: 6 }}>Filled from the contract. Check it.</div>}</>}
+        <label className="small" style={{ display: 'block', fontWeight: 400, marginTop: 8 }}><input type="checkbox" name="bank_skip" checked={skipBank} onChange={(e) => setSkipBank(e.target.checked)} style={{ width: 'auto', marginRight: 6 }} />
+          Skip, leave blank. The contract prints the bank lines blank; add the account on the deal later and remake the contract.</label></>
+        : <div className="sub small">Only owner or accounting logins can enter bank accounts. They add it on the deal (Bank account & voided check), then remake the contract.{bank ? ` The contract has an account ending ${bank.account.slice(-4)}.` : ''}</div>}
+      {draw && kind !== 'advance' && <><h3 style={{ marginTop: 18 }}>Also from the contract</h3>
         {draw && kind !== 'advance' && <label className="small" style={{ display: 'block', fontWeight: 400 }}><input type="checkbox" name="first_draw" defaultChecked style={{ width: 'auto', marginRight: 6 }} />
           Record the first draw: {money(draw.amount)} funded {draw.date}{draw.term ? `, ${draw.term} payments` : ''}{draw.payAmt ? ` of ${money(draw.payAmt)}` : ''}. It uses the rate, term and fee above.
           <input type="hidden" name="draw_amount" value={draw.amount} /><input type="hidden" name="draw_date" value={draw.date} /></label>}
         {draw?.payAmt && <div className="sub small" style={{ marginLeft: 22 }}>Check the first payment on the deal page matches the contract's {money(draw.payAmt)}{draw.firstPay ? ` on ${draw.firstPay}` : ''}.</div>}
-        {bank && (canBank ? <label className="small" style={{ display: 'block', fontWeight: 400, marginTop: 6 }}><input type="checkbox" name="save_bank" defaultChecked style={{ width: 'auto', marginRight: 6 }} />
-          Save the ACH bank account: {bank.bank || 'bank'}, {bank.type}, routing {bank.routing}, account ••{bank.account.slice(-4)}
-          <input type="hidden" name="bank_holder" value={bank.holder || ''} /><input type="hidden" name="bank_name" value={bank.bank || ''} /><input type="hidden" name="bank_routing" value={bank.routing} />
-          <input type="hidden" name="bank_account" value={bank.account} /><input type="hidden" name="bank_type" value={bank.type} /></label>
-          : <div className="sub small" style={{ marginTop: 6 }}>The contract has an ACH bank account (••{bank.account.slice(-4)}). Only owner or accounting can save bank accounts; ask them to add it on the deal.</div>)}
       </>}
       <h3 style={{ marginTop: 18 }}>Contract</h3>
       <label className="small" style={{ display: 'block', fontWeight: 400 }}><input type="radio" name="src_pick" checked={src === 'signed'} onChange={() => setSource('signed')} style={{ width: 'auto', marginRight: 6 }} />

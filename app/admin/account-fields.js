@@ -3,7 +3,7 @@ import { Money, Pct, FreqTerms, Evergreen } from '@/app/inputs';
 
 // Shared by "New account" and "Edit terms". `a` is an engine-shaped account, or empty for a new one.
 // On a new deal, `docs`/`onDocs` let the Documents choice include a regular MCA (one-time advance), which swaps the line fields for the advance's.
-export default function AccountFields({ a = {}, brands = [], docs, onDocs, ssn = null }) {
+export default function AccountFields({ a = {}, brands = [], docs, onDocs, ssn = null, revenue = null }) {
   const isNew = !a.id, adv = docs === 'advance';
   return (<>
     <label>Business name</label><input name="name" required defaultValue={a.name || ''} />
@@ -35,7 +35,7 @@ export default function AccountFields({ a = {}, brands = [], docs, onDocs, ssn =
       <div><label>City</label><input name="city" defaultValue={a.city || ''} /></div>
       <div className="f2" style={{ gap: 8 }}><div><label>State</label><input name="state" maxLength={20} defaultValue={a.state || ''} /></div><div><label>ZIP</label><input name="zip" defaultValue={a.zip || ''} /></div></div>
       <div><label>Website</label><input name="website" defaultValue={a.website || ''} /></div>
-      <div><label>Monthly revenue (stated)</label><Money name="monthly_revenue" defaultValue={a.monthlyRevenue ?? ''} /></div>
+      <div><label>{revenue ? 'Monthly revenue (from statements)' : 'Monthly revenue (stated)'}</label><Money key={revenue ? 'rev' + revenue.k : 'rev'} name="monthly_revenue" defaultValue={revenue ? revenue.v : a.monthlyRevenue ?? ''} /></div>
       <div><label>Amount requested</label><Money name="requested" defaultValue={a.requested ?? ''} /></div>
       <div><label>Master agreement dated</label><input type="date" name="agreement_date" defaultValue={a.agreementDate || ''} /></div>
     </div>
