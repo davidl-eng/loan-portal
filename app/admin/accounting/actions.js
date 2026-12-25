@@ -445,3 +445,12 @@ export async function saveLetterhead(fd) {
   revalidatePath('/admin/accounting');
   go('letters', { ok: `Saved ${profile.role === 'owner' ? 'the letterhead' : ''}${profile.role === 'owner' && msgs.length ? ' and ' : ''}${msgs.join('')} for ${code}.` });
 }
+
+export async function saveFundingSettings(fd) {
+  const { sb } = await acctOnly();
+  const { parseRuns } = await import('@/lib/funding.mjs');
+  const runs = parseRuns(fd.get('funding_runs'));
+  const emails = String(fd.get('funding_emails') || '').split(/[,;\s]+/).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)).slice(0, 20);
+  const { error } = await sb.from('ach_settings').update({ funding_runs: runs.join(', ') || null, funding_emails: emails.join(', ') || null }).eq('id', 1);
+  go('funding', error ? { err: error.message } : { ok: 'Funding schedule saved.' });
+}

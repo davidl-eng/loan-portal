@@ -161,6 +161,7 @@ export async function markDisbursed(fd) {
   const { sb } = await staffOnly();
   const id = fd.get('account_id');
   const { error } = await sb.from('draws').update({ disbursed: true, disbursed_ref: fd.get('ref') || null }).eq('id', fd.get('draw_id')).eq('account_id', id);
+  if (fd.get('back') === 'funding') redirect('/admin/accounting?' + new URLSearchParams({ tab: 'funding', ...(error ? { err: error.message } : { ok: 'Marked funded.' }) }));
   if (error) back(id, { err: error.message });
   back(id, { ok: 'Draw marked as funded' });
 }
@@ -741,4 +742,39 @@ export async function deleteDeal(fd) {
   if (admin && paths.length) await admin.storage.from('deal-docs').remove(paths);
   revalidatePath('/admin');
   to({ ok: `${dealId} deleted.` });
+}
+
+// Sends a booked, unfunded draw to accounting to fund, with how fast it goes out (next funding run, fund now by ACH,
+// or rush wire), and emails accounting. Sending again changes the speed (e.g. escalate to a wire) and emails again.
+export async function requestFunding(fd) {
+  const { sb, profile } = await staffOnly();
+  const id = String(fd.get('account_id') || ''), did = String(fd.get('draw_id') || '');
+  if (!['owner', 'underwriting', 'accounting', 'servicing'].includes(profile.role)) back(id, { err: 'Your login can’t send deals to funding.' });
+  const { SPEEDS, nextRun } = await import('@/lib/funding.mjs');
+  const speed = String(fd.get('speed') || 'run'); if (!SPEEDS[speed]) back(id, { err: 'Pick how fast to fund it.' });
+  const note = String(fd.get('note') || '').trim().slice(0, 300) || null;
+  const r = await loadOne(sb, id); const d = r?.a.draws.find((x) => x.id === did);
+  if (!d) back(id, { err: 'Draw not found.' });
+  if (d.disbursed) back(id, { err: 'That draw is already funded.' });
+  if (d.batchId && speed !== 'wire') back(id, { err: 'That draw is already in an ACH file. Void the file first to change it, or send it as a rush wire.' });
+  const { error } = await sb.from('draws').update({ fund_speed: speed, fund_requested_at: new Date().toISOString(), fund_requested_by: profile.email, fund_note: note }).eq('id', did).eq('account_id', id);
+  if (error) back(id, { err: error.message });
+  const { a, c } = r, p = c.perDraw[did] || {}, n = a.draws.indexOf(d) + 1;
+  const [{ data: bank }, { data: br }, { data: s }] = await Promise.all([
+    sb.from('bank_accounts').select('bank_name,last4,routing').eq('account_id', id).eq('active', true).eq('is_primary', true).maybeSingle(),
+    sb.from('brands').select('name').eq('code', a.brand).maybeSingle(), sb.from('ach_settings').select('funding_runs').eq('id', 1).maybeSingle()]);
+  const m = (v) => '$' + Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const what = a.product === 'mca' ? 'Advance' : `Draw ${n}`;
+  const when = speed === 'run' ? `Fund in the next funding run: ${nextRun(s?.funding_runs)}.` : SPEEDS[speed].long;
+  const site = process.env.NEXT_PUBLIC_SITE_URL || 'https://portal.trueline.capital';
+  const head = speed === 'wire' ? 'RUSH WIRE' : speed === 'now' ? 'FUND NOW' : 'Next run';
+  const res = await (await import('@/lib/notify')).notifyFunding({
+    subject: `Funding request (${head}): ${a.dealId} ${a.name} · ${m(p.net)}`, cc: profile.email, link: `${site}/admin/accounting?tab=funding`,
+    lines: [`${when}`, '', `Deal: ${a.dealId} · ${a.name} (${br?.name || a.brand})`, `${what}: ${m(d.amount)} dated ${d.date}`,
+      `Withheld at funding (fees): ${m((p.fee || 0) + (p.orig || 0))}`, `Net to send the merchant: ${m(p.net)}`,
+      `To: ${bank ? `${bank.bank_name || 'bank'} account ending ${bank.last4 || '????'}` : 'NO BANK ACCOUNT ON FILE: add it on the deal before funding'}`,
+      ...(note ? [`Note: ${note}`] : []), `Sent to funding by ${profile.email}.`, '',
+      speed === 'wire' ? 'After wiring, mark it funded with the wire reference in the funding queue.' : 'It is in the funding queue and in Accounting → ACH batches, ready for the NACHA file.'] });
+  revalidatePath(`/admin/accounts/${id}`);
+  back(id, { ok: `Sent to funding (${SPEEDS[speed].label}).${res.sent ? ` Accounting was emailed.` : ` No email went out (${res.why}).`}` });
 }

@@ -1,4 +1,5 @@
 import PaydownFields from './paydown-fields';
+import FundingCard from './funding-card';
 import Link from 'next/link';
 import FillEntity from './fill-entity';
 import { drawTerms } from '@/lib/drawconfirm.mjs';
@@ -37,6 +38,7 @@ export default async function Account({ params, searchParams }) {
     sb.from('account_docs').select('id,kind,file_path').eq('account_id', id).in('kind', ['application', 'agreement']).order('created_at')]);
   if (!r) notFound();
   const { a, c, requests, offers, renewals } = r; const today = todayNY();
+  const { data: fundBank } = await sb.from('bank_accounts').select('id').eq('account_id', a.id).eq('active', true).limit(1).maybeSingle();
   // a new deal: nothing funded or collected yet. Its contract is made here; a funded deal already has its agreement.
   // ...unless its contract was signed elsewhere ("already signed" at intake): then it's just set up, with no contract step
   const isNewDeal = a.contractSource !== 'signed' && !a.draws.some((d) => d.disbursed) && !a.payments.some((p) => p.status !== 'pending');
@@ -78,6 +80,7 @@ export default async function Account({ params, searchParams }) {
     <OpenHash />
     {q.err && <div className="err card" style={{ marginTop: 12 }}>{q.err}</div>}
     {q.ok && <div className="note" style={{ marginTop: 12 }}>{q.ok}</div>}
+    {a.status !== 'closed' && <FundingCard a={a} c={c} canSend={['owner', 'underwriting', 'accounting', 'servicing'].includes(profile.role)} hasBank={!!fundBank} />}
 
     <div className="grid g6" style={{ marginTop: 16 }}>
       {a.product === 'mca' ? <><Kpi l="Purchase price" v={money(c.drawn)} s={a.draws[0]?.factor ? `factor ${a.draws[0].factor.toFixed(3)}` : ''} />

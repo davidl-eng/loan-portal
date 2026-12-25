@@ -1,4 +1,5 @@
 import LetterForm from '../letters/letter-form';
+import FundingQueue from './funding';
 import Letterheads from './letterheads';
 import ProductFilter, { productOf, onlyProduct } from '../product-filter';
 import Link from 'next/link';
@@ -19,10 +20,11 @@ import { ExcelButton, AchBuilder, BatchDownload, BankImport, SheetToAch, AllDebi
 import { ConfirmButton } from '@/app/inputs';
 
 export const dynamic = 'force-dynamic';
-const TABS = [['sheet', 'Daily ACH file'], ['morning', 'Morning bank reports'], ['banks', 'Bank accounts'], ['daily', 'Daily cash report'], ['changes', 'Deal changes'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['payouts', 'Syndication payouts'], ['commissions', 'Broker commissions'], ['journal', 'Journal'], ['letters', 'Letters'], ['settings', 'ACH settings']];
+const TABS = [['sheet', 'Daily ACH file'], ['funding', 'Funding queue'], ['morning', 'Morning bank reports'], ['banks', 'Bank accounts'], ['daily', 'Daily cash report'], ['changes', 'Deal changes'], ['bank', 'Bank activity'], ['ach', 'ACH batches'], ['payouts', 'Syndication payouts'], ['commissions', 'Broker commissions'], ['journal', 'Journal'], ['letters', 'Letters'], ['settings', 'ACH settings']];
 // One short "what is this screen" line per tab, naming the spreadsheet or bank report it replaces.
 const HELP = {
   sheet: 'Today\'s debits for every deal, one row each, laid out like the first tab (daily debits) of the BU Master ACH File spreadsheet. Check the totals by brand, then export it to Excel or turn it straight into the NACHA file for the bank, like All_Accounts_Daily_Debit_Only.txt.',
+  funding: 'Every deal or draw booked but not funded yet, grouped by how fast underwriting asked for it: rush wire, fund now, or the next scheduled funding run. ACH ones go into the NACHA file from ACH batches; wires are sent from the bank and marked funded here. It replaces the funding emails and tracking which deals still need money sent.',
   morning: 'Upload the bank\'s two morning text reports: the ACH Remittance Advice Detail report (debits sent) and the ACH Return Item report (bounces). It sorts each line to its deal, builds the bounce email that went to underwriting, and lets you review and post them to the deal ledgers. It replaces the Return ACH Report spreadsheet and the Debit Import CSV.',
   banks: 'Every deal\'s bank account and voided check, and which account is primary. It replaces the routing and account columns kept in the master ACH spreadsheet. A deal without an account can\'t be debited.',
   daily: 'The money in and money out report to run at the bank cut-off: what\'s being debited today, what cleared, what bounced and what goes out, by brand and by deal. It replaces putting the day\'s totals together by hand from the master ACH file.',
@@ -59,6 +61,7 @@ export default async function Accounting({ searchParams }) {
   if (tab === 'sheet') body = await Sheet({ sb, s });
   if (tab === 'morning') body = <MorningReports portalDeals={all.map(({ a }) => ({ id: a.id, dealId: a.dealId, name: a.name, nsfFee: a.nsfFee, payments: a.payments }))} />;
   if (tab === 'banks') body = await Banks({ sb, list });
+  if (tab === 'funding') body = await FundingQueue({ sb, list, s, canEdit: true });
   if (tab === 'payouts') body = await WeeklyPayouts({ sb, list: all, q, today: todayNY() });
   if (tab === 'letters') body = <div className="card"><h2>Letters</h2><p className="sub">Zero balance letters, early payoff addendums and payoff letters on any brand's letterhead, including deals that aren't in the portal. Type the details, then Create letter. To file it under a portal deal (and let the merchant see it), pick the deal below; the deal page's Letters section also fills in the figures for you.</p><LetterForm brands={(await loadBrands(sb)).filter((b) => b.active !== false)}  deals={all.map(({ a }) => ({ id: a.id, label: `${a.dealId} · ${a.name}` }))} /></div>;
   if (tab === 'letters') body = <>{body}<Letterheads sb={sb} brands={(await loadBrands(sb)).filter((b) => b.active !== false)} role={profile.role} /></>;
