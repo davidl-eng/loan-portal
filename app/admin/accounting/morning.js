@@ -47,6 +47,11 @@ export function MorningReports({ portalDeals = [] }) {
   const portalRets = useMemo(() => (rets?.items || []).filter((x) => portalIds.has(String(x.id).trim().toUpperCase())), [rets, portalIds]);
   const preset = useMemo(() => (portalRets.length ? { name: (rets?.file || 'Return report') + ' (portal deals)', aoa: [['Deal ID', 'Date', 'Amount', 'Code', 'Trace / reference', 'Note'],
     ...portalRets.map((x) => [String(x.id).trim().toUpperCase(), us(x.settlement || rets.date), x.amount, x.code, x.origTrace || '', x.codeText || ''])] } : null), [portalRets, rets]);
+  // Debits on portal deals in the remittance report: matched to each deal's pending debit and posted as cleared, after review.
+  // A return that comes in later (up to two banking days) still bounces the payment.
+  const portalRemit = useMemo(() => (remit?.items || []).filter((x) => portalIds.has(String(x.id).trim().toUpperCase())), [remit, portalIds]);
+  const presetRemit = useMemo(() => (portalRemit.length ? { name: (remit?.file || 'Remittance report') + ' (portal deals)', aoa: [['Deal ID', 'Date', 'Amount', 'Code', 'Trace / reference', 'Note'],
+    ...portalRemit.map((x) => [String(x.id).trim().toUpperCase(), us(x.effective || remit.date), x.amount, 'CLEARED', x.trace || '', 'ACH remittance report'])] } : null), [portalRemit, remit]);
   const keyOf = (r, i) => `${r.id}|${r.amount}|${r.effective}|${i}`;
   // The bounce report emails itself once per Return Item report; "Send again" resends with your notes.
   const [mail, setMail] = useState(null), tried = useRef('');
@@ -73,6 +78,8 @@ export function MorningReports({ portalDeals = [] }) {
   const importDate = (rets?.date || remit?.date || '').replace(/-/g, '.');
 
   return (<div className="grid">
+    {presetRemit && <BankImport accounts={portalDeals} preset={presetRemit} title={`Post ${portalRemit.length} remittance payment${portalRemit.length === 1 ? '' : 's'} on portal deals to their ledgers (marks them cleared; a later return still bounces them)`} />}
+    {remit && !portalRemit.length && portalDeals.length > 0 && <div className="card small">No debits on portal deals in this remittance report.</div>}
     {preset && <BankImport accounts={portalDeals} preset={preset} title={`Post ${portalRets.length} return${portalRets.length === 1 ? '' : 's'} on portal deals to their ledgers`} />}
     {rets && !portalRets.length && portalDeals.length > 0 && <div className="card small">No returns on portal deals in this report. Portal debits with no return clear by themselves after the return window.</div>}
     <div className="card" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); onDrop([...e.dataTransfer.files]); }}>
