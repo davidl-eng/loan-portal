@@ -64,3 +64,24 @@ export async function voidContract(fd) {
   revalidatePath(`/admin/accounts/${id}`);
   back(id, error ? { err: error.message } : { ok: 'Contract voided. The client no longer sees it.' });
 }
+
+// Remakes a draft from the deal as it is now (after adding the bank account, an SSN or revenue), with the same
+// agreement, advance, signers and early payoff; the old draft (and its disclosure, calculator and addendum) is removed.
+export async function remakeContract(fd) {
+  const { sb, profile } = await writer(); const id = str(fd, 'account_id', 60), cid = str(fd, 'contract_id', 60);
+  const { data: c } = await sb.from('contracts').select('*').eq('id', cid).eq('account_id', id).maybeSingle();
+  if (!c || c.status !== 'draft') back(id, { err: 'Only a draft can be remade.' });
+  if (!c.draw_id) back(id, { err: 'This draft isn’t tied to a booked advance (a renewal offer): send a new renewal offer instead.' });
+  const { data: run } = c.run_id ? await sb.from('contracts').select('*').eq('run_id', c.run_id).eq('account_id', id) : { data: [c] };
+  const first = (run || []).find((x) => x.inputs) || c, inp = first.inputs || {};
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  const r = await makeContract(sb, profile, id, { kind: first.kind, date: inp.date && inp.date >= today ? inp.date : today, drawId: c.draw_id, signers: c.signers || [], orgState: inp.business?.orgState || '',
+    terms: inp.prior ? { payoff: String(inp.prior) } : {}, epo: inp.epo || [], brokerComp: inp.brokerComp || null, avgRevenue: null });
+  if (r.err) back(id, { err: 'Not remade: ' + r.err });
+  const old = (run || [c]).filter((x) => x.status === 'draft');
+  const paths = old.flatMap((x) => [x.file_path, ...(x.attachments || []).map((y) => y.path)]).filter(Boolean);
+  if (paths.length) await sb.storage.from('deal-docs').remove(paths);
+  await sb.from('contracts').delete().in('id', old.map((x) => x.id));
+  revalidatePath(`/admin/accounts/${id}`);
+  back(id, { ok: `Remade: ${r.title}. Check it, then click Send to client.${r.note}` });
+}

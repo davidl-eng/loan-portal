@@ -79,9 +79,6 @@ export default async function Account({ params, searchParams }) {
     {q.err && <div className="err card" style={{ marginTop: 12 }}>{q.err}</div>}
     {q.ok && <div className="note" style={{ marginTop: 12 }}>{q.ok}</div>}
 
-    {isNewDeal && <div className="card" id="contracts" style={{ marginTop: 14, borderColor: '#9db4f0' }}>
-      <div className="sub small" style={{ marginBottom: 6 }}><b>New deal: next step is the contract.</b> It's filled in from the application and deal details (check and change anything below), then sent for the merchant to sign in their portal. Once the deal is funded, this moves into a Contracts section with the signed copies.</div>
-      <Contracts sb={sb} a={a} role={profile.role} /></div>}
     <div className="grid g6" style={{ marginTop: 16 }}>
       {a.product === 'mca' ? <><Kpi l="Purchase price" v={money(c.drawn)} s={a.draws[0]?.factor ? `factor ${a.draws[0].factor.toFixed(3)}` : ''} />
         <Kpi l="Purchased amount (RTR)" v={money(r2(a.draws.reduce((t, d) => t + d.amount * (d.factor || 1), 0)))} /></>
@@ -192,7 +189,7 @@ export default async function Account({ params, searchParams }) {
 
       {['owner', 'accounting'].includes(profile.role) && <Fold title="Bank account & voided check" id="bank-fold"><BankCard sb={sb} accountId={a.id} /></Fold>}
       <Fold title="Business & documents" id="docs-fold" open={q.undo_ids != null}><DealInfoDocs sb={sb} a={a} canDelete={['owner', 'accounting', 'underwriting'].includes(profile.role)} undo={q.undo_ids != null ? { ids: String(q.undo_ids).split(',').filter(Boolean), on: String(q.undo_on || '').split(',').filter(Boolean), msg: String(q.undo_msg || '').slice(0, 120) } : null} /></Fold>
-      {!isNewDeal && <Fold title="Contracts" id="contracts-fold" sub="sent and signed copies"><Contracts sb={sb} a={a} role={profile.role} setup={false} /></Fold>}
+      <Fold title="Contracts" id="contracts" open={isNewDeal} sub={isNewDeal ? 'drafts made on New account: check, then send' : 'sent and signed copies'}><Contracts sb={sb} a={a} role={profile.role} setup={false} /></Fold>
       <Fold title="Letters" id="letters-fold" sub="zero balance, early payoff, payoff"><DealLetters sb={sb} a={a} c={c} /></Fold>
       <Fold title="Broker & syndication"><SyndicationCard sb={sb} r={r} canEdit={['owner', 'accounting', 'underwriting'].includes(profile.role)} /></Fold>
 

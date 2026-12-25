@@ -3,7 +3,7 @@ import { KINDS, kindFor, kindsFor } from '@/lib/contracts.mjs';
 import { loadBrands } from '@/lib/data';
 import { ConfirmButton } from '@/app/inputs';
 import { EntityEditor } from './contracts-client';
-import { saveCrossEntities, generateContract, sendContract, voidContract } from '../../contracts-actions';
+import { saveCrossEntities, generateContract, sendContract, voidContract, remakeContract } from '../../contracts-actions';
 
 const STATUS = { draft: 'Draft (client can’t see it yet)', sent: 'Sent, waiting for signature', partly_signed: 'Partly signed', signed: 'Signed', void: 'Void' };
 const when = (t) => (t ? new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
@@ -14,7 +14,7 @@ const MISSING = /missing|left blank|no value|not found|fill in|no ssn|no signer|
 
 export default async function Contracts({ sb, a, role, setup = true }) {
   const kinds = kindsFor((await loadBrands(sb)).map((b) => b.code));
-  const canWrite = setup && ['owner', 'accounting', 'underwriting', 'servicing'].includes(role);   // new deals only: a funded deal already has its agreement
+  const canWrite = ['owner', 'accounting', 'underwriting', 'servicing'].includes(role);   // send, remake or delete drafts; contracts are made on New account
   const { data: list } = await sb.from('contracts').select('*').eq('account_id', a.id).order('created_at', { ascending: false });
   const paths = (list || []).flatMap((c) => [c.file_path, c.signed_path, ...(c.attachments || []).map((x) => x.path)]).filter(Boolean);
   const urls = paths.length ? (await sb.storage.from('deal-docs').createSignedUrls(paths, 900)).data || [] : [];
@@ -39,6 +39,8 @@ export default async function Contracts({ sb, a, role, setup = true }) {
             {url[c.signed_path] && <> · <a href={url[c.signed_path]} target="_blank" rel="noreferrer">{c.status === 'signed' ? 'Signed copy' : 'Signed so far'}</a></>}</td>
           <td className="nw">{canWrite && c.status === 'draft' && <form action={sendContract} style={{ display: 'inline' }}><input type="hidden" name="account_id" value={a.id} /><input type="hidden" name="contract_id" value={c.id} />
               <ConfirmButton className="btn s" message="Send this contract to the client to sign in their portal? They will get an email.">Send to client</ConfirmButton></form>}
+            {canWrite && c.status === 'draft' && c.draw_id && <form action={remakeContract} style={{ display: 'inline', marginLeft: 4 }}><input type="hidden" name="account_id" value={a.id} /><input type="hidden" name="contract_id" value={c.id} />
+              <ConfirmButton className="btn s" message="Remake this draft from the deal as it is now (bank account, SSNs, revenue, owners)? The old draft is replaced.">Remake</ConfirmButton></form>}
             {canWrite && c.status !== 'void' && (c.status !== 'signed' || role === 'owner') && <form action={voidContract} style={{ display: 'inline', marginLeft: 4 }}><input type="hidden" name="account_id" value={a.id} /><input type="hidden" name="contract_id" value={c.id} />
               {c.status !== 'draft' && <input type="hidden" name="reason" value="Voided by staff" />}
               <ConfirmButton className="btn s d" message={c.status === 'draft' ? 'Delete this draft?' : 'Void this contract? The client will no longer see it. Signed copies are kept.'}>{c.status === 'draft' ? 'Delete' : 'Void'}</ConfirmButton></form>}</td>
@@ -46,12 +48,13 @@ export default async function Contracts({ sb, a, role, setup = true }) {
       })}
       {!list?.length && <tr><td className="empty" colSpan={6}>No contracts yet.</td></tr>}
     </tbody></table>
-    <h3 style={{ marginTop: 6 }}>Cross-collateral entities (entity guarantors)</h3>
+    {setup && <>    <h3 style={{ marginTop: 6 }}>Cross-collateral entities (entity guarantors)</h3>
     <div className="sub small" style={{ marginBottom: 6 }}>These fill the Entity Guarantor(s) lines of the agreement.</div>
-    {canWrite ? <EntityEditor accountId={a.id} entities={ents} orgState={a.orgState || ''} exclude={[a.legalName, a.name, a.dba]} action={saveCrossEntities} />
-      : <div className="small">{ents.map((e) => e.name).join(', ') || 'None'}</div>}
+    {setup && canWrite ? <EntityEditor accountId={a.id} entities={ents} orgState={a.orgState || ''} exclude={[a.legalName, a.name, a.dba]} action={saveCrossEntities} />
+      : <div className="small">{ents.map((e) => e.name).join(', ') || 'None'}</div>}</>}
+    {!setup && ents.length > 0 && <div className="small" style={{ marginTop: 8 }}>Entity guarantors: {ents.map((e) => e.name).join(', ')}</div>}
 
-    {canWrite && <details style={{ marginTop: 16 }} open={!list?.length}><summary><b>Generate a contract</b><span className="sub small"> · filled in from this deal, using counsel’s agreement</span></summary>
+    {setup && canWrite && <details style={{ marginTop: 16 }} open={!list?.length}><summary><b>Generate a contract</b><span className="sub small"> · filled in from this deal, using counsel’s agreement</span></summary>
       <form action={generateContract} style={{ marginTop: 10 }}>
         <input type="hidden" name="account_id" value={a.id} />
         <div className="grid g6">
