@@ -19,7 +19,7 @@ export default async function ViewAsCustomer({ searchParams }) {
   const docs = id ? await merchantDocs(sb, id) : [];
   const demo = r && isDemoDeal(r.a);
   // contracts the customer sees (sent, partly signed, signed), as on their portal; signing itself needs their login
-  const { data: cs } = id ? await sb.from('contracts').select('id,title,status,signers,signatures,sent_at,signed_at,file_path,signed_path').eq('account_id', id).in('status', ['sent', 'partly_signed', 'signed']).order('created_at', { ascending: false }) : { data: [] };
+  const { data: cs } = id ? await sb.from('contracts').select('id,title,status,signers,signatures,sent_at,signed_at,file_path,signed_path,docusign_envelope_id').eq('account_id', id).in('status', ['sent', 'partly_signed', 'signed']).order('created_at', { ascending: false }) : { data: [] };
   const paths = (cs || []).map((c) => (c.status === 'signed' ? c.signed_path : c.file_path)).filter(Boolean);
   const admin = paths.length ? supabaseAdmin() : null;
   const u = Object.fromEntries(((admin && (await admin.storage.from('deal-docs').createSignedUrls(paths, 1800)).data) || []).map((x) => [x.path, x.signedUrl]));

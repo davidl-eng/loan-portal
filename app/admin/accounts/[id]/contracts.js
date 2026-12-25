@@ -3,7 +3,8 @@ import { KINDS, kindFor, kindsFor } from '@/lib/contracts.mjs';
 import { loadBrands } from '@/lib/data';
 import { ConfirmButton } from '@/app/inputs';
 import { EntityEditor } from './contracts-client';
-import { saveCrossEntities, generateContract, sendContract, voidContract, remakeContract } from '../../contracts-actions';
+import { saveCrossEntities, generateContract, sendContract, voidContract, remakeContract, sendViaDocuSign, checkDocuSign } from '../../contracts-actions';
+import { dsReady } from '@/lib/docusign';
 
 const STATUS = { draft: 'Draft (client can’t see it yet)', sent: 'Sent, waiting for signature', partly_signed: 'Partly signed', signed: 'Signed', void: 'Void' };
 const when = (t) => (t ? new Date(t).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
@@ -33,12 +34,16 @@ export default async function Contracts({ sb, a, role, setup = true }) {
             {(c.notes || []).length > 0 && c.status !== 'void' && <details className="small" open={c.status === 'draft'} style={{ marginTop: 4 }}><summary><b>{c.status === 'draft' ? 'Check before sending' : 'Notes when made'}</b> ({c.notes.length})</summary>
               <ul style={{ margin: '4px 0 0 16px', padding: 0 }}>{c.notes.map((n, i) => <li key={i} style={MISSING.test(n) ? { color: 'var(--bad, #b42318)', fontWeight: 600 } : undefined}>{n}</li>)}</ul></details>}
             {(c.attachments || []).length > 0 && <div className="small" style={{ marginTop: 4 }}>{c.attachments.map((x, i) => <span key={i}>{i ? ' · ' : 'With it: '}{url[x.path] ? <a href={url[x.path]} target="_blank" rel="noreferrer">{x.name}</a> : x.name}</span>)}</div>}</td>
-          <td className="small">{STATUS[c.status]}{c.status === 'sent' && c.sent_at ? ` · ${when(c.sent_at)}` : ''}{c.status === 'partly_signed' ? ` · ${signed} of ${total}` : ''}{c.status === 'signed' ? ` · ${when(c.signed_at)}` : ''}{c.void_reason ? ` · ${c.void_reason}` : ''}</td>
+          <td className="small">{STATUS[c.status]}{c.status === 'sent' && c.sent_at ? ` · ${when(c.sent_at)}` : ''}{c.status === 'partly_signed' ? ` · ${signed} of ${total}` : ''}{c.status === 'signed' ? ` · ${when(c.signed_at)}` : ''}{c.void_reason ? ` · ${c.void_reason}` : ''}{c.docusign_envelope_id ? <div className="sub">via DocuSign{c.docusign_status ? ` · ${c.docusign_status}` : ''}</div> : null}</td>
           <td className="small">{(c.signers || []).map((s, i) => { const g = (c.signatures || []).find((x) => x.slot === i); return <div key={i}>{s.name}{g ? <span style={{ color: 'var(--ok, #127a3d)' }}> ✓ {when(g.at)}</span> : ''}</div>; })}</td>
           <td className="small nw">{url[c.file_path] && <a className="btn s" href={url[c.file_path]} target="_blank" rel="noreferrer">{c.status === 'draft' ? 'Open draft' : 'Open as sent'}</a>}
             {url[c.signed_path] && <> · <a href={url[c.signed_path]} target="_blank" rel="noreferrer">{c.status === 'signed' ? 'Signed copy' : 'Signed so far'}</a></>}</td>
           <td className="nw">{canWrite && c.status === 'draft' && <form action={sendContract} style={{ display: 'inline' }}><input type="hidden" name="account_id" value={a.id} /><input type="hidden" name="contract_id" value={c.id} />
               <ConfirmButton className="btn s" message="Send this contract to the client to sign in their portal? They will get an email.">Send to client</ConfirmButton></form>}
+            {canWrite && c.status === 'draft' && dsReady() && <form action={sendViaDocuSign} style={{ display: 'inline', marginLeft: 4 }}><input type="hidden" name="account_id" value={a.id} /><input type="hidden" name="contract_id" value={c.id} />
+              <ConfirmButton className="btn s" message="Send this contract through DocuSign? Each signer gets DocuSign's email and signs there.">Send via DocuSign</ConfirmButton></form>}
+            {canWrite && c.docusign_envelope_id && ['sent', 'partly_signed'].includes(c.status) && <form action={checkDocuSign} style={{ display: 'inline', marginLeft: 4 }}><input type="hidden" name="account_id" value={a.id} /><input type="hidden" name="contract_id" value={c.id} />
+              <button className="btn s">Check DocuSign</button></form>}
             {canWrite && c.status === 'draft' && c.draw_id && <form action={remakeContract} style={{ display: 'inline', marginLeft: 4 }}><input type="hidden" name="account_id" value={a.id} /><input type="hidden" name="contract_id" value={c.id} />
               <ConfirmButton className="btn s" message="Remake this draft from the deal as it is now (bank account, SSNs, revenue, owners)? The old draft is replaced.">Remake</ConfirmButton></form>}
             {canWrite && c.status !== 'void' && (c.status !== 'signed' || role === 'owner') && <form action={voidContract} style={{ display: 'inline', marginLeft: 4 }}><input type="hidden" name="account_id" value={a.id} /><input type="hidden" name="contract_id" value={c.id} />

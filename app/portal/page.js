@@ -21,7 +21,7 @@ export default async function Portal({ searchParams }) {
   if (!r) redirect('/no-access');
   const { data: ps } = await sb.from('portal_settings').select('pay_instructions').eq('id', 1).maybeSingle();
   // contracts sent to this deal (the database shows a client only those); file links made server-side
-  const { data: cs } = await sb.from('contracts').select('id,title,status,signers,signatures,sent_at,signed_at,file_path,signed_path').eq('account_id', profile.account_id).in('status', ['sent', 'partly_signed', 'signed']).order('created_at', { ascending: false });
+  const { data: cs } = await sb.from('contracts').select('id,title,status,signers,signatures,sent_at,signed_at,file_path,signed_path,docusign_envelope_id').eq('account_id', profile.account_id).in('status', ['sent', 'partly_signed', 'signed']).order('created_at', { ascending: false });
   const admin = cs?.length ? supabaseAdmin() : null;
   const paths = (cs || []).map((c) => (c.status === 'signed' ? c.signed_path : c.file_path)).filter(Boolean);
   const urls = admin && paths.length ? (await admin.storage.from('deal-docs').createSignedUrls(paths, 1800)).data || [] : [];

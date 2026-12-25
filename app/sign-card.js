@@ -15,7 +15,8 @@ export default function SignCard({ contracts, me, action }) {
         <b>{c.title}</b><div className="sub small">Sent {when(c.sent_at)}{c.status === 'partly_signed' ? ` · signed by ${(c.signatures || []).map((s) => s.name).join(', ')}` : ''}</div>
         <div style={{ marginTop: 6 }}><a className="small" href={c.url} download>Download a copy (PDF)</a></div>
         {c.url && <PdfPages url={c.url} height={520} />}
-        {slot ? <form action={action || undefined} style={{ marginTop: 10 }}>
+        {c.docusign_envelope_id ? <div className="note small" style={{ marginTop: 10 }}>This one is signed through DocuSign: open the DocuSign email sent to {(c.signers || []).map((s) => s.name).join(' and ')} and sign there. The signed copy appears here once everyone has signed.</div>
+        : slot ? <form action={action || undefined} style={{ marginTop: 10 }}>
           {!action && <div className="note small" style={{ marginBottom: 6 }}>Preview: this is what {slot.name} sees. The boxes work only from their own login.</div>}
           <fieldset disabled={!action} style={{ border: 0, padding: 0, margin: 0, opacity: action ? 1 : 0.7 }}>
           <input type="hidden" name="contract_id" value={c.id} />

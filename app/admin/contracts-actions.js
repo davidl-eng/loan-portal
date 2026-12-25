@@ -53,8 +53,12 @@ export async function sendContract(fd) {
 export async function voidContract(fd) {
   const { sb } = await writer(); const id = str(fd, 'account_id', 60), cid = str(fd, 'contract_id', 60);
   const reason = str(fd, 'reason', 200);
-  const { data: c } = await sb.from('contracts').select('id,status,file_path').eq('id', cid).eq('account_id', id).maybeSingle();
+  const { data: c } = await sb.from('contracts').select('id,status,file_path,docusign_envelope_id').eq('id', cid).eq('account_id', id).maybeSingle();
   if (!c) back(id, { err: 'Contract not found.' });
+  if (c.docusign_envelope_id && ['sent', 'partly_signed'].includes(c.status)) { // stop the DocuSign envelope too
+    const { voidEnvelope } = await import('@/lib/docusign');
+    try { await voidEnvelope(c.docusign_envelope_id, reason || 'Voided by staff'); } catch (e) { back(id, { err: `DocuSign didn't void it: ${e.message}` }); }
+  }
   if (c.status === 'draft') { // never sent: delete it outright
     await sb.storage.from('deal-docs').remove([c.file_path]);
     const { error } = await sb.from('contracts').delete().eq('id', cid);
@@ -84,4 +88,42 @@ export async function remakeContract(fd) {
   await sb.from('contracts').delete().in('id', old.map((x) => x.id));
   revalidatePath(`/admin/accounts/${id}`);
   back(id, { ok: `Remade: ${r.title}. Check it, then click Send to client.${r.note}` });
+}
+
+// Sends a draft through DocuSign: each signer gets DocuSign's email, signs there, and the signed copy (with DocuSign's
+// certificate) comes back to the deal by itself. Needs an email for every signer.
+export async function sendViaDocuSign(fd) {
+  const { sb } = await writer(); const id = str(fd, 'account_id', 60), cid = str(fd, 'contract_id', 60);
+  const { dsReady, createEnvelope } = await import('@/lib/docusign');
+  if (!dsReady()) back(id, { err: 'DocuSign keys are not set in Vercel yet.' });
+  const { data: c } = await sb.from('contracts').select('*').eq('id', cid).eq('account_id', id).maybeSingle();
+  if (!c || c.status !== 'draft') back(id, { err: 'Only a draft can be sent.' });
+  const signers = (c.signers || []).filter((s) => s.name);
+  const noEmail = signers.filter((s) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email || ''));
+  if (!signers.length || noEmail.length) back(id, { err: `DocuSign needs an email for every signer${noEmail.length ? ` (missing for ${noEmail.map((s) => s.name).join(', ')})` : ''}. Remake the draft with the emails, or use Send to client.` });
+  const { data: file, error: de } = await sb.storage.from('deal-docs').download(c.file_path);
+  if (de || !file) back(id, { err: 'Could not open the draft PDF.' });
+  const { data: acct } = await sb.from('accounts').select('brand').eq('id', id).maybeSingle();
+  const { data: br } = acct?.brand ? await sb.from('brands').select('name').eq('code', acct.brand).maybeSingle() : { data: null };
+  let env;
+  try { env = await createEnvelope({ bytes: new Uint8Array(await file.arrayBuffer()), kind: c.kind, signMap: c.sign_map, title: c.title, signers, contractId: c.id, from: br?.name || 'Trueline Capital' }); }
+  catch (e) {
+    if (e.message === 'consent_required') back(id, { err: 'DocuSign needs a one-time OK first: an owner login opens portal.trueline.capital/api/docusign/consent, signs in to DocuSign and clicks Allow. Then send again.' });
+    back(id, { err: e.message });
+  }
+  const { error } = await sb.from('contracts').update({ status: 'sent', sent_at: new Date().toISOString(), docusign_envelope_id: String(env.envelopeId).toLowerCase(), docusign_status: env.status || 'sent' }).eq('id', cid);
+  revalidatePath(`/admin/accounts/${id}`);
+  back(id, error ? { err: `Sent in DocuSign, but not saved here: ${error.message}` } : { ok: `Sent through DocuSign to ${signers.map((s) => s.name).join(' and ')}. The signed copy will be saved here when everyone signs.` });
+}
+
+// Reads the envelope's status from DocuSign now (in case DocuSign's update hasn't arrived).
+export async function checkDocuSign(fd) {
+  const { sb } = await writer(); const id = str(fd, 'account_id', 60), cid = str(fd, 'contract_id', 60);
+  const { syncContract } = await import('@/lib/docusign');
+  const { supabaseAdmin } = await import('@/lib/supabase/admin');
+  const { data: c } = await sb.from('contracts').select('*').eq('id', cid).eq('account_id', id).maybeSingle();
+  if (!c?.docusign_envelope_id) back(id, { err: 'That contract wasn’t sent through DocuSign.' });
+  let r; try { r = await syncContract(supabaseAdmin() || sb, c); } catch (e) { back(id, { err: e.message }); }
+  revalidatePath(`/admin/accounts/${id}`);
+  back(id, { ok: `DocuSign: ${r.st}, ${r.signed} of ${r.total} signed.${r.st === 'completed' ? ' Signed copy saved under Documents.' : ''}` });
 }
