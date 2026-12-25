@@ -15,8 +15,9 @@ export default function SignCard({ contracts, me, action }) {
         <b>{c.title}</b><div className="sub small">Sent {when(c.sent_at)}{c.status === 'partly_signed' ? ` · signed by ${(c.signatures || []).map((s) => s.name).join(', ')}` : ''}</div>
         <div style={{ marginTop: 6 }}><a className="small" href={c.url} download>Download a copy (PDF)</a></div>
         {c.url && <PdfPages url={c.url} height={520} />}
-        {slot && !action ? <div className="note small" style={{ marginTop: 10 }}>Preview: {slot.name} signs here with their own login (tick to agree, type their name, Sign).</div>
-        : slot ? <form action={action} style={{ marginTop: 10 }}>
+        {slot ? <form action={action || undefined} style={{ marginTop: 10 }}>
+          {!action && <div className="note small" style={{ marginBottom: 6 }}>Preview: this is what {slot.name} sees. The boxes work only from their own login.</div>}
+          <fieldset disabled={!action} style={{ border: 0, padding: 0, margin: 0, opacity: action ? 1 : 0.7 }}>
           <input type="hidden" name="contract_id" value={c.id} />
           <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="checkbox" name="consent" value="yes" required style={{ width: 'auto', marginTop: 2 }} />
             <span>I have read this agreement. I agree to sign it electronically and to be bound by it, and I agree that my typed name below is my signature, with the same effect as a handwritten one.</span></label>
@@ -25,6 +26,7 @@ export default function SignCard({ contracts, me, action }) {
             <button className="btn">Sign</button>
           </div>
           {slot.title && <div className="sub small" style={{ marginTop: 4 }}>Signing as {slot.name}, {slot.title}.</div>}
+          </fieldset>
         </form> : <div className="sub small" style={{ marginTop: 8 }}>Waiting for {(c.signers || []).filter((s, i) => !(c.signatures || []).some((g) => g.slot === i)).map((s) => s.name).join(' and ')} to sign with their own login.</div>}
       </div>); })}
     {signed.length > 0 && <>{waiting.length > 0 && <h3 style={{ marginTop: 14 }}>Signed</h3>}
